@@ -49,6 +49,30 @@ def cmd_doctor(config: BridgeConfig) -> int:
     if missing_claude:
         print(f"    ↳ Pending Claude memory workspace ({len(missing_claude)}): {missing_claude}")
 
+    company_projects = bridge.discover_company_projects()
+    if company_projects:
+        print(f"\nDiscovered Company Projects ({len(company_projects)} total in intetra):")
+        comp_missing_ag = []
+        comp_missing_claude = []
+
+        for cp in company_projects:
+            uri = f"file://{cp.resolve()}"
+            is_in_ag = uri in registered_uris
+            encoded_name = str(cp.resolve()).replace("/", "-")
+            claude_mem = (config.claude_projects_dir / encoded_name / "memory").exists()
+
+            if not is_in_ag:
+                comp_missing_ag.append(cp.name)
+            if not claude_mem:
+                comp_missing_claude.append(cp.name)
+
+        print(f"  ✓ Antigravity Registered: {len(company_projects) - len(comp_missing_ag)} / {len(company_projects)}")
+        if comp_missing_ag:
+            print(f"    ↳ Pending Antigravity registration: {comp_missing_ag}")
+        print(f"  ✓ Claude Code Registered: {len(company_projects) - len(comp_missing_claude)} / {len(company_projects)}")
+        if comp_missing_claude:
+            print(f"    ↳ Pending Claude memory workspace: {comp_missing_claude}")
+
     print("\n" + "=" * 65)
     return 0
 

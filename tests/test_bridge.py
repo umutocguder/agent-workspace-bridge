@@ -116,5 +116,37 @@ class TestWorkspaceBridge(unittest.TestCase):
         self.assertEqual(len(summary.errors), 0)
 
 
+    def test_company_subprojects_ide_safe_sync(self):
+        """Verify company subprojects are registered in IDEs without modifying company files (Rule 1 & 2)."""
+        self.config.company_root.mkdir(parents=True, exist_ok=True)
+        comp_proj = self.config.company_root / "aus-internal"
+        comp_proj.mkdir()
+        (comp_proj / "dummy.swift").write_text("// original code", encoding="utf-8")
+
+        copy_proj = self.config.company_root / "aus-internal copy"
+        copy_proj.mkdir()
+
+        comp_list = self.bridge.discover_company_projects()
+        self.assertEqual(len(comp_list), 1)
+        self.assertEqual(comp_list[0].name, "aus-internal")
+
+        synced = self.bridge.sync_company_subprojects()
+        self.assertEqual(synced, 1)
+
+        # Registered in Antigravity
+        registered = self.bridge.get_registered_antigravity_uris()
+        uri = f"file://{comp_proj.resolve()}"
+        self.assertIn(uri, registered)
+
+        # Pre-allocated in Claude
+        encoded = str(comp_proj.resolve()).replace("/", "-")
+        self.assertTrue((self.config.claude_projects_dir / encoded / "memory").exists())
+
+        # STRICT ISOLATION: No 11Hopem blueprint or rule files created inside company dir
+        self.assertFalse((comp_proj / "AGENTS.md").exists())
+        self.assertFalse((comp_proj / ".cursorrules").exists())
+        self.assertFalse((comp_proj / ".clinerules").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

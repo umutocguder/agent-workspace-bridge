@@ -56,6 +56,11 @@ class BridgeConfig:
         """OKF v0.2 semantic project concept."""
         return self.ai_context_dir / "hafiza" / "semantic" / "proje-haritasi.md"
 
+    @property
+    def cv_workspace(self) -> Path:
+        """Personal CV & resume project repository in Google Drive."""
+        return self.home / "Library" / "CloudStorage" / "GoogleDrive-umutocgdr@gmail.com" / "My Drive" / "MyResume"
+
     def is_safe_project_path(self, path: Path) -> bool:
         """Ensure the path belongs strictly to personal codespaces and never company dirs (Rule 1)."""
         resolved = Path(path).resolve()
@@ -63,4 +68,12 @@ class BridgeConfig:
         if company_resolved in resolved.parents or resolved == company_resolved:
             return False
         workspace_resolved = self.workspace_root.resolve()
-        return workspace_resolved in resolved.parents or resolved == workspace_resolved
+        if workspace_resolved in resolved.parents or resolved == workspace_resolved:
+            return True
+        # Personal symlinks anchored in workspace_root (e.g. is-basvurusu-cv -> MyResume)
+        if Path(path).parent.resolve() == workspace_resolved:
+            return True
+        # Personal CV workspace directly
+        if self.cv_workspace.exists() and (resolved == self.cv_workspace.resolve() or self.cv_workspace.resolve() in resolved.parents):
+            return True
+        return False

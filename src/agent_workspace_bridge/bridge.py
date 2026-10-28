@@ -207,13 +207,50 @@ class WorkspaceBridge:
 
         return repaired
 
-    def sync_all(self) -> BridgeSummary:
+    def discover_company_projects(self) -> List[Path]:
+        """Discover valid company subprojects inside company_root (Rule 1 safe mode)."""
+        projects = []
+        root = self.config.company_root
+        if not root.exists():
+            return projects
+
+        for entry in root.iterdir():
+            if entry.is_dir() and not entry.name.startswith(".") and "copy" not in entry.name.lower():
+                projects.append(entry)
+
+        return sorted(projects, key=lambda p: p.name.lower())
+
+    def sync_company_subprojects(self, registered_uris: Optional[Dict[str, Path]] = None) -> int:
+        """Register company subprojects in Antigravity and Claude without touching company files (Rule 1 & 2)."""
+        if registered_uris is None:
+            registered_uris = self.get_registered_antigravity_uris()
+
+        synced_count = 0
+        company_projects = self.discover_company_projects()
+
+        for comp_path in company_projects:
+            # 1. Antigravity IDE registration
+            if self.sync_project_to_antigravity(comp_path, registered_uris):
+                synced_count += 1
+
+            # 2. Claude Code project memory directory pre-allocation
+            encoded_name = str(comp_path.resolve()).replace("/", "-")
+            claude_mem_dir = self.config.claude_projects_dir / encoded_name / "memory"
+            if not claude_mem_dir.exists():
+                claude_mem_dir.mkdir(parents=True, exist_ok=True)
+
+        return synced_count
+
+    def sync_all(self, sync_company: bool = True) -> BridgeSummary:
         """Scan all projects and reconcile workspaces across all AI platforms."""
         summary = BridgeSummary()
         projects = self.discover_projects()
         summary.total_projects = len(projects)
 
         registered_uris = self.get_registered_antigravity_uris()
+
+        if sync_company:
+            self.sync_company_subprojects(registered_uris)
 
         for project_path in projects:
             report = ProjectSyncReport(

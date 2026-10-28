@@ -42,3 +42,20 @@ This file tracks all development steps, architectural decisions, and verificatio
   - `./bin/agent-workspace-bridge doctor`: 49/49 projects verified across Antigravity and Claude Code.
   - `python3 -m unittest discover -s tests -v`: 11/11 tests passed.
 
+---
+
+### [2026-10-29 01:40] External Workspace Bridging & Company Subproject Multi-AI Synchronization
+- **Objective**: Reconcile external personal projects (e.g. Google Drive `MyResume` as `is-basvurusu-cv`) and modular subprojects inside company folders (`~/intetra/`) so that all projects appear cleanly in Antigravity and Claude without lumping them into a single monolithic bucket.
+- **Architectural Enhancements**:
+  - Expanded `is_safe_project_path` in `config.py` to allow personal symlinks anchored in `workspace_root` targeting whitelisted personal storage (Google Drive `MyResume`).
+  - Created symlink `~/mycodespaces/is-basvurusu-cv` pointing to `MyResume`.
+  - Added `discover_company_projects()` and `sync_company_subprojects()` in `bridge.py` to discover and register all 10 `~/intetra/` subprojects (`aus`, `aus-citizen-android`, `aus-citizen-ios`, `aus-field-ios-`, `aus-frontend`, `aus-internal-android`, `dmi-dti-web`, `hgs-android`, `hgs-ios`, `Ankara proje`) into Antigravity IDE and pre-allocate memory directories in Claude Code.
+  - Enforced strict Rule 1 & 2 isolation: company directories are NEVER touched, zero 11Hopem brand headers, zero `.cursorrules`/`.clinerules` injection.
+  - Updated CLI `doctor` to report both personal and company project registration health.
+- **Verification Results**:
+  - `./bin/agent-workspace-bridge doctor`:
+    - Personal Projects: 50 / 50 registered in Antigravity and Claude.
+    - Company Projects: 10 / 10 registered in Antigravity and Claude.
+  - `python3 -m unittest discover -s tests -v`: 12/12 tests passed (100% success rate).
+
+
