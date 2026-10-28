@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+# Created by 11Hopem
+# Copyright (c) 2026 11Hopem. All rights reserved.
+# Licensed under 11Hopem Proprietary License.
+
+import os
+import sys
+
+src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
+if src_dir not in sys.path:
+    sys.path.insert(0, src_dir)
+
+from agent_workspace_bridge.cli import main
+
+if __name__ == "__main__":
+    sys.exit(main())

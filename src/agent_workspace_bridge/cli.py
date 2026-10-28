@@ -1,0 +1,116 @@
+# Created by 11Hopem
+# Copyright (c) 2026 11Hopem. All rights reserved.
+# Licensed under 11Hopem Proprietary License.
+
+"""
+Command-line interface for the Agent Workspace Bridge.
+"""
+
+import sys
+import argparse
+import logging
+
+from .config import BridgeConfig
+from .bridge import WorkspaceBridge
+from .watcher import WorkspaceWatcher
+
+
+def cmd_doctor(config: BridgeConfig) -> int:
+    """Audit project registration coverage across Antigravity, Claude Code, Cursor, and Cline."""
+    print("=" * 65)
+    print("Agent Workspace Bridge — System Doctor")
+    print("Created by 11Hopem (https://11hopem.com)")
+    print("=" * 65)
+
+    bridge = WorkspaceBridge(config)
+    projects = bridge.discover_projects()
+    registered_uris = bridge.get_registered_antigravity_uris()
+
+    print(f"\nDiscovered Personal Projects ({len(projects)} total):")
+    missing_antigravity = []
+    missing_claude = []
+
+    for p in projects:
+        uri = f"file://{p.resolve()}"
+        is_in_ag = uri in registered_uris
+        encoded_name = str(p.resolve()).replace("/", "-")
+        claude_mem = (config.claude_projects_dir / encoded_name / "memory").exists()
+
+        if not is_in_ag:
+            missing_antigravity.append(p.name)
+        if not claude_mem:
+            missing_claude.append(p.name)
+
+    print(f"  ✓ Antigravity Registered: {len(projects) - len(missing_antigravity)} / {len(projects)}")
+    if missing_antigravity:
+        print(f"    ↳ Pending Antigravity registration ({len(missing_antigravity)}): {missing_antigravity}")
+
+    print(f"  ✓ Claude Code Registered: {len(projects) - len(missing_claude)} / {len(projects)}")
+    if missing_claude:
+        print(f"    ↳ Pending Claude memory workspace ({len(missing_claude)}): {missing_claude}")
+
+    print("\n" + "=" * 65)
+    return 0
+
+
+def cmd_sync(config: BridgeConfig) -> int:
+    """Synchronize all projects across all AI tools."""
+    print("Starting autonomous multi-AI workspace synchronization...")
+    bridge = WorkspaceBridge(config)
+    summary = bridge.sync_all()
+
+    print(f"\nScan Summary:")
+    print(f"  • Total projects scanned: {summary.total_projects}")
+    print(f"  • New Antigravity IDE projects registered: {summary.antigravity_synced}")
+    print(f"  • New Claude Code project workspaces initialized: {summary.claude_synced}")
+    print(f"  • New Cursor rule links configured: {summary.cursor_synced}")
+    print(f"  • New Cline rule links configured: {summary.cline_synced}")
+    print(f"  • Rule 4 Blueprint files verified/repaired: {summary.blueprints_repaired}")
+
+    if summary.errors:
+        print("\nErrors encountered:")
+        for err in summary.errors:
+            print(f"  ✗ {err}")
+        return 1
+
+    print("\n✓ All AI workspaces are 100% reconciled and synchronized.")
+    return 0
+
+
+def cmd_watch(config: BridgeConfig, interval: float) -> int:
+    """Run foreground directory watcher."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    watcher = WorkspaceWatcher(config, poll_interval=interval)
+    watcher.run_forever()
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="agent-workspace-bridge",
+        description="Autonomous Multi-AI Project & Workspace Synchronizer (11Hopem)",
+    )
+    subparsers = parser.add_subparsers(dest="command", help="Available commands")
+
+    subparsers.add_parser("doctor", help="Check workspace registration coverage across AI tools")
+    subparsers.add_parser("sync", help="Synchronize all projects across Antigravity, Claude, Cursor, and Cline")
+
+    watch_parser = subparsers.add_parser("watch", help="Watch workspace directory and sync new projects instantly")
+    watch_parser.add_argument("--interval", type=float, default=2.0, help="Polling interval in seconds")
+
+    args = parser.parse_args(argv)
+    config = BridgeConfig()
+
+    if args.command == "doctor":
+        return cmd_doctor(config)
+    elif args.command == "sync":
+        return cmd_sync(config)
+    elif args.command == "watch":
+        return cmd_watch(config, args.interval)
+    else:
+        parser.print_help()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

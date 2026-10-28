@@ -1,0 +1,66 @@
+# Created by 11Hopem
+# Copyright (c) 2026 11Hopem. All rights reserved.
+# Licensed under 11Hopem Proprietary License.
+
+"""
+Paths and environment configuration for workspace bridging.
+"""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import List
+
+
+@dataclass
+class BridgeConfig:
+    """System and workspace paths for cross-AI project synchronization."""
+    home: Path = field(default_factory=Path.home)
+
+    @property
+    def workspace_root(self) -> Path:
+        """Personal projects root directory."""
+        return self.home / "mycodespaces"
+
+    @property
+    def company_root(self) -> Path:
+        """Company directory (strictly isolated from automated bridging)."""
+        return self.home / "intetra"
+
+    @property
+    def antigravity_projects_dir(self) -> Path:
+        """Antigravity IDE project configuration folder."""
+        return self.home / ".gemini" / "config" / "projects"
+
+    @property
+    def claude_projects_dir(self) -> Path:
+        """Claude Code project workspace storage."""
+        return self.home / ".claude" / "projects"
+
+    @property
+    def codex_config_file(self) -> Path:
+        """Codex configuration TOML."""
+        return self.home / ".codex" / "config.toml"
+
+    @property
+    def ai_context_dir(self) -> Path:
+        """Unified AI context master directory."""
+        return self.home / "ai-context"
+
+    @property
+    def master_projects_index(self) -> Path:
+        """Markdown index of personal projects."""
+        return self.ai_context_dir / "01-projeler.md"
+
+    @property
+    def okf_projects_concept(self) -> Path:
+        """OKF v0.2 semantic project concept."""
+        return self.ai_context_dir / "hafiza" / "semantic" / "proje-haritasi.md"
+
+    def is_safe_project_path(self, path: Path) -> bool:
+        """Ensure the path belongs strictly to personal codespaces and never company dirs (Rule 1)."""
+        resolved = Path(path).resolve()
+        company_resolved = self.company_root.resolve()
+        if company_resolved in resolved.parents or resolved == company_resolved:
+            return False
+        workspace_resolved = self.workspace_root.resolve()
+        return workspace_resolved in resolved.parents or resolved == workspace_resolved

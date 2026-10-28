@@ -1,0 +1,256 @@
+# Created by 11Hopem
+# Copyright (c) 2026 11Hopem. All rights reserved.
+# Licensed under 11Hopem Proprietary License.
+
+"""
+Core Workspace Bridge reconciler across Antigravity, Claude Code, Cursor, Codex, and Cline.
+"""
+
+import os
+import json
+import uuid
+import datetime
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import List, Dict, Set, Any, Optional
+
+from .config import BridgeConfig
+
+
+@dataclass
+class ProjectSyncReport:
+    project_name: str
+    project_path: str
+    antigravity_created: bool = False
+    claude_created: bool = False
+    cursor_created: bool = False
+    cline_created: bool = False
+    blueprint_repaired: bool = False
+    errors: List[str] = field(default_factory=list)
+
+
+@dataclass
+class BridgeSummary:
+    total_projects: int = 0
+    antigravity_synced: int = 0
+    claude_synced: int = 0
+    cursor_synced: int = 0
+    cline_synced: int = 0
+    blueprints_repaired: int = 0
+    reports: List[ProjectSyncReport] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+
+
+class WorkspaceBridge:
+    """Manages cross-AI project workspace propagation and synchronization."""
+
+    def __init__(self, config: Optional[BridgeConfig] = None):
+        self.config = config or BridgeConfig()
+
+    def get_registered_antigravity_uris(self) -> Dict[str, Path]:
+        """Map registered folderUris in Antigravity to their json config paths."""
+        registered = {}
+        proj_dir = self.config.antigravity_projects_dir
+        if not proj_dir.exists():
+            return registered
+
+        for f in proj_dir.glob("*.json"):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+                for res in data.get("projectResources", {}).get("resources", []):
+                    gf = res.get("gitFolder", {}).get("folderUri")
+                    if gf:
+                        registered[gf] = f
+            except Exception:
+                continue
+        return registered
+
+    def discover_projects(self) -> List[Path]:
+        """Discover valid project directories inside personal workspace_root."""
+        projects = []
+        root = self.config.workspace_root
+        if not root.exists():
+            return projects
+
+        for entry in root.iterdir():
+            if entry.is_dir() and not entry.name.startswith("."):
+                if self.config.is_safe_project_path(entry):
+                    projects.append(entry)
+
+        return sorted(projects, key=lambda p: p.name.lower())
+
+    def sync_project_to_antigravity(self, project_path: Path, registered_uris: Dict[str, Path]) -> bool:
+        """Register the project in Antigravity IDE if not already registered."""
+        uri = f"file://{project_path.resolve()}"
+        if uri in registered_uris:
+            return False
+
+        proj_dir = self.config.antigravity_projects_dir
+        proj_dir.mkdir(parents=True, exist_ok=True)
+
+        proj_id = str(uuid.uuid4())
+        config_path = proj_dir / f"{proj_id}.json"
+
+        # Detect default branch from git if available
+        default_branch = "main"
+        head_file = project_path / ".git" / "HEAD"
+        if head_file.exists():
+            try:
+                head_content = head_file.read_text().strip()
+                if "refs/heads/" in head_content:
+                    default_branch = head_content.split("refs/heads/")[-1]
+            except Exception:
+                pass
+
+        data = {
+            "id": proj_id,
+            "name": project_path.name,
+            "projectResources": {
+                "resources": [
+                    {
+                        "gitFolder": {
+                            "folderUri": uri,
+                            "defaultBranch": default_branch,
+                            "allowWrite": True,
+                        }
+                    }
+                ]
+            },
+            "permissionGrants": {"v2Migrated": True},
+            "settings": {},
+            "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+            "isWorkspaceOnly": False,
+        }
+
+        config_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        registered_uris[uri] = config_path
+        return True
+
+    def sync_project_to_claude(self, project_path: Path) -> bool:
+        """Create Claude Code workspace memory directory and ensure CLAUDE.md exists."""
+        created = False
+        # Encode path using dashes: /Users/umut/mycodespaces/foo -> -Users-umut-mycodespaces-foo
+        encoded_name = str(project_path.resolve()).replace("/", "-")
+        claude_mem_dir = self.config.claude_projects_dir / encoded_name / "memory"
+
+        if not claude_mem_dir.exists():
+            claude_mem_dir.mkdir(parents=True, exist_ok=True)
+            created = True
+
+        claude_md = project_path / "CLAUDE.md"
+        if not claude_md.exists():
+            claude_md.write_text("@AGENTS.md\n", encoding="utf-8")
+            created = True
+
+        return created
+
+    def sync_project_to_cursor(self, project_path: Path) -> bool:
+        """Ensure Cursor recognizes the universal AGENTS.md rule."""
+        created = False
+        cursorrules = project_path / ".cursorrules"
+        cursor_dir = project_path / ".cursor" / "rules"
+
+        if not cursorrules.exists() and not cursor_dir.exists():
+            cursorrules.write_text("@AGENTS.md\n", encoding="utf-8")
+            created = True
+
+        return created
+
+    def sync_project_to_cline(self, project_path: Path) -> bool:
+        """Ensure Cline recognizes the universal AGENTS.md rule."""
+        clinerules = project_path / ".clinerules"
+        if not clinerules.exists():
+            clinerules.write_text("@AGENTS.md\n", encoding="utf-8")
+            return True
+        return False
+
+    def ensure_blueprint_files(self, project_path: Path) -> bool:
+        """Ensure the project contains minimal Rule 4 Blueprint files."""
+        repaired = False
+
+        # AGENTS.md
+        agents_md = project_path / "AGENTS.md"
+        if not agents_md.exists():
+            agents_md.write_text(
+                f"# AGENTS.md — {project_path.name}\n\n"
+                f"Architecture and engineering guidelines for {project_path.name}.\n"
+                f"Created by 11Hopem (https://11hopem.com).\n",
+                encoding="utf-8",
+            )
+            repaired = True
+
+        # CLAUDE.md
+        claude_md = project_path / "CLAUDE.md"
+        if not claude_md.exists():
+            claude_md.write_text("@AGENTS.md\n", encoding="utf-8")
+            repaired = True
+
+        # WORKLOG.md
+        worklog_md = project_path / "WORKLOG.md"
+        if not worklog_md.exists():
+            worklog_md.write_text(
+                f"# Worklog — {project_path.name}\n\n"
+                f"### [{datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}] Project Initialized\n"
+                f"- Initialized multi-agent workspace bridge.\n",
+                encoding="utf-8",
+            )
+            repaired = True
+
+        # .gitignore
+        gitignore = project_path / ".gitignore"
+        if not gitignore.exists():
+            gitignore.write_text(
+                "# Created by 11Hopem\n.DS_Store\n__pycache__/\nnode_modules/\n.env\n.env.*\n!.env.example\n",
+                encoding="utf-8",
+            )
+            repaired = True
+
+        return repaired
+
+    def sync_all(self) -> BridgeSummary:
+        """Scan all projects and reconcile workspaces across all AI platforms."""
+        summary = BridgeSummary()
+        projects = self.discover_projects()
+        summary.total_projects = len(projects)
+
+        registered_uris = self.get_registered_antigravity_uris()
+
+        for project_path in projects:
+            report = ProjectSyncReport(
+                project_name=project_path.name,
+                project_path=str(project_path),
+            )
+
+            try:
+                # 1. Antigravity
+                if self.sync_project_to_antigravity(project_path, registered_uris):
+                    report.antigravity_created = True
+                    summary.antigravity_synced += 1
+
+                # 2. Claude Code
+                if self.sync_project_to_claude(project_path):
+                    report.claude_created = True
+                    summary.claude_synced += 1
+
+                # 3. Cursor
+                if self.sync_project_to_cursor(project_path):
+                    report.cursor_created = True
+                    summary.cursor_synced += 1
+
+                # 4. Cline
+                if self.sync_project_to_cline(project_path):
+                    report.cline_created = True
+                    summary.cline_synced += 1
+
+                # 5. Rule 4 Blueprint check
+                if self.ensure_blueprint_files(project_path):
+                    report.blueprint_repaired = True
+                    summary.blueprints_repaired += 1
+
+            except Exception as e:
+                report.errors.append(str(e))
+                summary.errors.append(f"{project_path.name}: {e}")
+
+            summary.reports.append(report)
+
+        return summary
