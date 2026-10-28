@@ -5,6 +5,10 @@
 import unittest
 from unittest.mock import patch
 import io
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from agent_workspace_bridge.cli import main
 

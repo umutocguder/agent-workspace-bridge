@@ -14,6 +14,10 @@
     <true/>
     <key>StartInterval</key>
     <integer>1800</integer>
+    <key>WatchPaths</key>
+    <array>
+        <string>/Users/umut/mycodespaces</string>
+    </array>
     <key>StandardOutPath</key>
     <string>/Users/umut/.cache/agent_workspace_bridge.log</string>
     <key>StandardErrorPath</key>

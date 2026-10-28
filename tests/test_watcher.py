@@ -5,6 +5,9 @@
 import unittest
 from pathlib import Path
 import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from agent_workspace_bridge.config import BridgeConfig
 from agent_workspace_bridge.bridge import WorkspaceBridge

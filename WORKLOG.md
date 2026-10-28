@@ -27,3 +27,18 @@ This file tracks all development steps, architectural decisions, and verificatio
 - **Next Steps**:
   - Register in Antigravity IDE projects registry (`~/.gemini/config/projects/`).
   - Commit and push to private GitHub repository `umutocguder/agent-workspace-bridge`.
+
+---
+
+### [2026-10-29 00:58] LaunchAgent Continuous Triggering & Instant Filesystem Watching
+- **Objective**: Configure autonomous regular triggering so that projects are guaranteed to appear across Antigravity, Claude Code, Cursor, and Cline without manual action.
+- **Architectural Enhancements**:
+  - Added `<key>WatchPaths</key>` targeting `/Users/umut/mycodespaces` to `com.11hopem.agent-workspace-bridge.plist` alongside `StartInterval` (1800s) and `RunAtLoad`. New directories now trigger reconciliation immediately upon folder creation.
+  - Deployed updated plist to `~/Library/LaunchAgents/com.11hopem.agent-workspace-bridge.plist` and reloaded via `launchctl`.
+  - Updated test files in `tests/` with robust `sys.path` bootstrapping for direct test discovery.
+- **Verification Results**:
+  - `launchctl list | grep com.11hopem.agent-workspace-bridge`: Active, exit code 0.
+  - Daemon execution confirmed in `~/.cache/agent_workspace_bridge.log`: 49 projects scanned, 0 errors.
+  - `./bin/agent-workspace-bridge doctor`: 49/49 projects verified across Antigravity and Claude Code.
+  - `python3 -m unittest discover -s tests -v`: 11/11 tests passed.
+
