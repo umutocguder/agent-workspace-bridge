@@ -58,4 +58,20 @@ This file tracks all development steps, architectural decisions, and verificatio
     - Company Projects: 10 / 10 registered in Antigravity and Claude.
   - `python3 -m unittest discover -s tests -v`: 12/12 tests passed (100% success rate).
 
+---
+
+### [2026-10-29 13:30] Antigravity Project Deduplication Engine & Path Normalization
+- **Objective**: Prevent and eliminate duplicate project listings in Antigravity IDE UI caused when Antigravity generates its own configuration file alongside the bridge's pre-registered configuration file, or due to URL encoding discrepancies (`%20` vs space, symlink resolution).
+- **Architectural Enhancements**:
+  - Implemented `deduplicate_antigravity_projects()` in `bridge.py` to automatically detect multiple configuration files pointing to the same canonical filesystem path.
+  - Prioritizes preserving configurations with full metadata, `updatedAt`, and custom naming while safely purging stale duplicate JSONs.
+  - Implemented `normalize_uri_path()` with URL unquoting and symlink resolution.
+  - Integrated automatic deduplication at the start of every reconciliation pass (`sync_all()`) and doctor audit (`cmd_doctor()`).
+  - Added unit test `test_deduplicate_antigravity_projects` in `tests/test_bridge.py`.
+- **Verification Results**:
+  - Automatically cleaned 9 duplicate configurations across `google-jobs-bot`, `wake-up-for-work`, `ai-todos`, `glassdoor-bot`, `youthall-bot`, `hr-email-outreach-bot`, `linkedin-not-easy-apply`, `git bot`, and `Ankara proje`.
+  - Zero duplicate project registrations remaining across `~/.gemini/config/projects/`.
+  - `python3 -m unittest discover -s tests -v`: 13/13 tests passed (100% success rate).
+
+
 

@@ -23,6 +23,10 @@ def cmd_doctor(config: BridgeConfig) -> int:
     print("=" * 65)
 
     bridge = WorkspaceBridge(config)
+    dups_removed = bridge.deduplicate_antigravity_projects()
+    if dups_removed > 0:
+        print(f"\n✓ Automatically cleaned {dups_removed} duplicate project configurations in Antigravity.")
+
     projects = bridge.discover_projects()
     registered_uris = bridge.get_registered_antigravity_uris()
 
@@ -85,6 +89,7 @@ def cmd_sync(config: BridgeConfig) -> int:
 
     print(f"\nScan Summary:")
     print(f"  • Total projects scanned: {summary.total_projects}")
+    print(f"  • Duplicate Antigravity entries cleaned: {summary.duplicates_removed}")
     print(f"  • New Antigravity IDE projects registered: {summary.antigravity_synced}")
     print(f"  • New Claude Code project workspaces initialized: {summary.claude_synced}")
     print(f"  • New Cursor rule links configured: {summary.cursor_synced}")

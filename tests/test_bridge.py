@@ -147,6 +147,38 @@ class TestWorkspaceBridge(unittest.TestCase):
         self.assertFalse((comp_proj / ".cursorrules").exists())
         self.assertFalse((comp_proj / ".clinerules").exists())
 
+    def test_deduplicate_antigravity_projects(self):
+        """Verify duplicate project JSONs for the same folder are automatically purged."""
+        proj_dir = self.config.antigravity_projects_dir
+        target_path = self.config.workspace_root / "my-app"
+        target_path.mkdir(parents=True, exist_ok=True)
+        uri = f"file://{target_path.resolve()}"
+
+        # Create first config (older/stub)
+        f1 = proj_dir / "stub-1.json"
+        f1.write_text(json.dumps({
+            "id": "stub-1",
+            "name": "my-app",
+            "projectResources": {"resources": [{"folderUri": uri}]}
+        }))
+
+        # Create second config (with updatedAt / full details)
+        f2 = proj_dir / "full-2.json"
+        f2.write_text(json.dumps({
+            "id": "full-2",
+            "name": "my-app",
+            "projectResources": {"resources": [{"gitFolder": {"folderUri": uri}}]},
+            "updatedAt": "2026-10-29T10:00:00Z"
+        }))
+
+        self.assertEqual(len(list(proj_dir.glob("*.json"))), 2)
+        removed = self.bridge.deduplicate_antigravity_projects()
+        self.assertEqual(removed, 1)
+
+        remaining = list(proj_dir.glob("*.json"))
+        self.assertEqual(len(remaining), 1)
+        self.assertEqual(remaining[0].name, "full-2.json")
+
 
 if __name__ == "__main__":
     unittest.main()
