@@ -9,6 +9,8 @@ Core Workspace Bridge reconciler across Antigravity, Claude Code, Cursor, Codex,
 import os
 import json
 import uuid
+import shutil
+import sqlite3
 import datetime
 import subprocess
 import urllib.parse
@@ -65,6 +67,23 @@ class WorkspaceBridge:
         except Exception:
             return unquoted
 
+    @classmethod
+    def extract_raw_uris(cls, data: Dict[str, Any]) -> List[str]:
+        """Extract all workspace folder URIs from both v2 projectResources and v1 sources."""
+        uris: List[str] = []
+        for res in data.get("projectResources", {}).get("resources", []):
+            if isinstance(res, dict):
+                raw_uri = res.get("gitFolder", {}).get("folderUri") if isinstance(res.get("gitFolder"), dict) else None
+                raw_uri = raw_uri or res.get("folderUri")
+                if raw_uri and isinstance(raw_uri, str):
+                    uris.append(raw_uri)
+        for src in data.get("sources", []):
+            if isinstance(src, dict):
+                raw_uri = src.get("uri") or src.get("gitFolder") or src.get("folderUri")
+                if raw_uri and isinstance(raw_uri, str):
+                    uris.append(raw_uri)
+        return uris
+
     def get_registered_antigravity_uris(self) -> Dict[str, Path]:
         """Map registered folderUris and canonical paths in Antigravity to their json config paths."""
         registered: Dict[str, Path] = {}
@@ -75,14 +94,12 @@ class WorkspaceBridge:
         for f in proj_dir.glob("*.json"):
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
-                for res in data.get("projectResources", {}).get("resources", []):
-                    raw_uri = res.get("gitFolder", {}).get("folderUri") or res.get("folderUri")
-                    if raw_uri:
-                        registered[raw_uri] = f
-                        norm = self.normalize_uri_path(raw_uri)
-                        if norm:
-                            registered[norm] = f
-                            registered[f"file://{norm}"] = f
+                for raw_uri in self.extract_raw_uris(data):
+                    registered[raw_uri] = f
+                    norm = self.normalize_uri_path(raw_uri)
+                    if norm:
+                        registered[norm] = f
+                        registered[f"file://{norm}"] = f
             except Exception:
                 continue
         return registered
@@ -137,16 +154,23 @@ class WorkspaceBridge:
             if isinstance(entry, dict) and entry.get("project_id")
         }
 
+        removed_count = 0
+        default_cli = proj_dir / "default-cli-project.json"
+        if default_cli.exists():
+            try:
+                default_cli.unlink()
+                removed_count += 1
+            except Exception:
+                pass
+
         groups: Dict[str, List[Tuple[Path, dict]]] = {}
         for f in sorted(proj_dir.glob("*.json")):
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
-                resources = data.get("projectResources", {}).get("resources", [])
                 found_path = None
-                for res in resources:
-                    raw_uri = res.get("gitFolder", {}).get("folderUri") or res.get("folderUri")
-                    if raw_uri:
-                        found_path = self.normalize_uri_path(raw_uri)
+                for raw_uri in self.extract_raw_uris(data):
+                    found_path = self.normalize_uri_path(raw_uri)
+                    if found_path:
                         break
                 if found_path:
                     if found_path not in groups:
@@ -155,21 +179,36 @@ class WorkspaceBridge:
             except Exception:
                 continue
 
-        removed_count = 0
+        db_path = self.config.home / ".gemini" / "antigravity" / "conversation_summaries.db"
+
         for norm_path, items in groups.items():
             if len(items) > 1:
-                # Rank items: preserve bootstrapped project IDs with active conversations first
+                # Rank items: preserve v2 projectResources and bootstrapped project IDs first
                 def score(item: Tuple[Path, dict]):
                     file_path, d = item
+                    has_v2_res = 1 if d.get("projectResources", {}).get("resources") else 0
                     is_bootstrapped = 1 if d.get("id") in bootstrapped_ids else 0
                     has_updated = 1 if d.get("updatedAt") else 0
                     has_perm = 1 if "permissionGrants" in d else 0
                     mtime = file_path.stat().st_mtime
-                    return (is_bootstrapped, has_updated, has_perm, mtime)
+                    return (has_v2_res, is_bootstrapped, has_updated, has_perm, mtime)
 
                 sorted_items = sorted(items, key=score, reverse=True)
-                # Keep the top-ranked item, delete stale duplicates
-                for dup_file, _ in sorted_items[1:]:
+                keep_id = sorted_items[0][1].get("id")
+                # Keep the top-ranked item, delete stale duplicates and reassign conversations
+                for dup_file, dup_data in sorted_items[1:]:
+                    dup_id = dup_data.get("id")
+                    if keep_id and dup_id and keep_id != dup_id and db_path.exists():
+                        try:
+                            conn = sqlite3.connect(str(db_path))
+                            conn.execute(
+                                "UPDATE conversation_summaries SET project_id = ? WHERE project_id = ?",
+                                (keep_id, dup_id),
+                            )
+                            conn.commit()
+                            conn.close()
+                        except Exception:
+                            pass
                     try:
                         dup_file.unlink()
                         removed_count += 1
@@ -319,11 +358,71 @@ class WorkspaceBridge:
                 }
                 state["initialized"] = True
                 self.save_bridge_state(state)
+                self.sync_cli_conversations_to_antigravity(proj_id)
                 return True
         except Exception:
             return False
 
         return False
+
+    def sync_cli_conversations_to_antigravity(self, project_id: Optional[str] = None) -> int:
+        """Bridge conversation history generated by Antigravity CLI into Antigravity IDE UI database."""
+        cli_cs_path = self.config.home / ".gemini" / "antigravity-cli" / "conversation_summaries.db"
+        ide_cs_path = self.config.home / ".gemini" / "antigravity" / "conversation_summaries.db"
+        if not cli_cs_path.exists() or not ide_cs_path.exists():
+            return 0
+
+        synced_count = 0
+        try:
+            cli_conn = sqlite3.connect(str(cli_cs_path))
+            cli_conn.row_factory = sqlite3.Row
+            query = "SELECT * FROM conversation_summaries"
+            params: Tuple[Any, ...] = ()
+            if project_id:
+                query += " WHERE project_id = ?"
+                params = (project_id,)
+            rows = cli_conn.execute(query, params).fetchall()
+            cli_conn.close()
+
+            ide_conn = sqlite3.connect(str(ide_cs_path))
+            for r in rows:
+                row = dict(r)
+                cid = row["conversation_id"]
+                cli_db = self.config.home / ".gemini" / "antigravity-cli" / "conversations" / f"{cid}.db"
+                ide_db = self.config.home / ".gemini" / "antigravity" / "conversations" / f"{cid}.db"
+                cli_brain = self.config.home / ".gemini" / "antigravity-cli" / "brain" / cid
+                ide_brain = self.config.home / ".gemini" / "antigravity" / "brain" / cid
+
+                if cli_db.exists() and not ide_db.exists():
+                    ide_db.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        shutil.copy2(str(cli_db), str(ide_db))
+                    except Exception:
+                        pass
+
+                if cli_brain.exists() and not ide_brain.exists():
+                    ide_brain.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        shutil.copytree(str(cli_brain), str(ide_brain))
+                    except Exception:
+                        pass
+
+                row["app_data_dir"] = "antigravity"
+                cols = list(row.keys())
+                placeholders = ", ".join(["?"] * len(cols))
+                col_names = ", ".join(cols)
+                ide_conn.execute(
+                    f"INSERT OR REPLACE INTO conversation_summaries ({col_names}) VALUES ({placeholders})",
+                    [row[c] for c in cols],
+                )
+                synced_count += 1
+
+            ide_conn.commit()
+            ide_conn.close()
+        except Exception:
+            pass
+
+        return synced_count
 
     def sync_project_to_claude(self, project_path: Path) -> bool:
         """Create Claude Code workspace memory directory and ensure CLAUDE.md exists."""
@@ -537,5 +636,8 @@ class WorkspaceBridge:
                 summary.errors.append(f"{project_path.name}: {e}")
 
             summary.reports.append(report)
+
+        # Bridge any pending CLI conversations into the Antigravity IDE UI database
+        self.sync_cli_conversations_to_antigravity()
 
         return summary
