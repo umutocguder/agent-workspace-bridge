@@ -10,6 +10,13 @@
         <string>/usr/bin/python3</string>
         <string>/Users/umut/mycodespaces/agent-workspace-bridge/daemon/service.py</string>
     </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>/Users/umut</string>
+        <key>PATH</key>
+        <string>/Users/umut/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
     <key>RunAtLoad</key>
     <true/>
     <key>StartInterval</key>

@@ -57,6 +57,30 @@ class TestCLI(unittest.TestCase):
         self.assertIn("Claude App Sessions: 1 / 2", output)
         self.assertIn("['without-session']", output)
 
+    @patch("sys.stdout", new_callable=io.StringIO)
+    def test_bump_command_promotes_personal_and_blocks_company(self, mock_stdout):
+        """Verify bump command promotes personal project and rejects company directory."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = BridgeConfig(home=Path(tmp))
+            personal = config.workspace_root / "alpha-project"
+            personal.mkdir(parents=True)
+            company = config.company_root / "corp-secret"
+            company.mkdir(parents=True)
+
+            agy_path = config.agy_binary
+            agy_path.parent.mkdir(parents=True, exist_ok=True)
+            agy_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            agy_path.chmod(0o755)
+
+            with patch("agent_workspace_bridge.cli.BridgeConfig", return_value=config):
+                ok_code = main(["bump", "alpha-project"])
+                blocked_code = main(["bump", str(company)])
+
+        self.assertEqual(ok_code, 0)
+        self.assertEqual(blocked_code, 1)
+        self.assertIn("promoted to the top of Antigravity", mock_stdout.getvalue())
+        self.assertIn("Rejected by Rule 1", mock_stdout.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

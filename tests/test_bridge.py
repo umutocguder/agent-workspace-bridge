@@ -200,6 +200,122 @@ class TestWorkspaceBridge(unittest.TestCase):
         """Verify a machine without the Claude app reports no sessions instead of failing."""
         self.assertEqual(self.bridge.get_claude_app_session_paths(), set())
 
+    def test_bootstrap_antigravity_project_and_idempotency(self):
+        """Verify new personal projects trigger a single initial prompt via agy and record state."""
+        proj = self.config.workspace_root / "top-ranked-app"
+        proj.mkdir()
+
+        # Create executable mock agy script inside fake_home/.local/bin/agy
+        agy_path = self.config.agy_binary
+        agy_path.parent.mkdir(parents=True, exist_ok=True)
+        log_file = self.fake_home / "agy_invocations.jsonl"
+        agy_path.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            f"with open({repr(str(log_file))}, 'a', encoding='utf-8') as f:\n"
+            "    f.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
+            "print('Workspace ready.')\n",
+            encoding="utf-8",
+        )
+        agy_path.chmod(0o755)
+
+        first = self.bridge.bootstrap_antigravity_project(proj)
+        self.assertTrue(first)
+
+        # Second call without force must be skipped (idempotent)
+        second = self.bridge.bootstrap_antigravity_project(proj)
+        self.assertFalse(second)
+
+        # Force call should re-trigger
+        forced = self.bridge.bootstrap_antigravity_project(proj, force=True)
+        self.assertTrue(forced)
+
+        invocations = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(invocations), 2)
+        self.assertEqual(invocations[0]["cwd"], str(proj.resolve()))
+        self.assertIn("--project", invocations[0]["argv"])
+        self.assertIn("-p", invocations[0]["argv"])
+
+    def test_bootstrap_rejects_company_project(self):
+        """Verify company projects never trigger automated Antigravity prompts (Rule 1)."""
+        self.config.company_root.mkdir(parents=True, exist_ok=True)
+        comp = self.config.company_root / "confidential-app"
+        comp.mkdir()
+
+        agy_path = self.config.agy_binary
+        agy_path.parent.mkdir(parents=True, exist_ok=True)
+        agy_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        agy_path.chmod(0o755)
+
+        self.assertFalse(self.bridge.bootstrap_antigravity_project(comp, force=True))
+
+    def test_deduplicate_preserves_bootstrapped_project_id(self):
+        """Verify deduplication keeps the project JSON whose ID owns the bootstrapped conversation."""
+        proj_dir = self.config.antigravity_projects_dir
+        target = self.config.workspace_root / "calendar-hub"
+        target.mkdir(parents=True, exist_ok=True)
+        uri = f"file://{target.resolve()}"
+
+        f_boot = proj_dir / "boot-id.json"
+        f_boot.write_text(json.dumps({
+            "id": "boot-id",
+            "name": "calendar-hub",
+            "projectResources": {"resources": [{"gitFolder": {"folderUri": uri}}]},
+            "permissionGrants": {"v2Migrated": True},
+            "updatedAt": "2026-10-29T10:00:00Z",
+        }))
+
+        # Record boot-id as bootstrapped
+        self.bridge.save_bridge_state({
+            "initialized": True,
+            "bootstrapped_projects": {
+                str(target.resolve()): {
+                    "project_id": "boot-id",
+                    "project_name": "calendar-hub",
+                    "bootstrapped_at": "2026-10-29T10:00:05Z",
+                }
+            },
+        })
+
+        # Newer duplicate written later by another script
+        f_dup = proj_dir / "later-dup.json"
+        f_dup.write_text(json.dumps({
+            "id": "later-dup",
+            "name": "calendar-hub",
+            "projectResources": {"resources": [{"gitFolder": {"folderUri": uri}}]},
+            "permissionGrants": {"v2Migrated": True},
+            "updatedAt": "2026-10-29T11:00:00Z",
+        }))
+
+        removed = self.bridge.deduplicate_antigravity_projects()
+        self.assertEqual(removed, 1)
+        remaining = list(proj_dir.glob("*.json"))
+        self.assertEqual(len(remaining), 1)
+        self.assertEqual(remaining[0].name, "boot-id.json")
+
+    def test_sync_all_baselines_existing_and_bootstraps_subsequent_new_projects(self):
+        """Verify historical projects are baselined once while newly added projects auto-bootstrap."""
+        old_proj = self.config.workspace_root / "historical-app"
+        old_proj.mkdir()
+        self.bridge.sync_project_to_antigravity(old_proj, {})
+
+        agy_path = self.config.agy_binary
+        agy_path.parent.mkdir(parents=True, exist_ok=True)
+        agy_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        agy_path.chmod(0o755)
+
+        # First sync initializes baseline without prompting historical-app
+        first_summary = self.bridge.sync_all()
+        self.assertEqual(first_summary.antigravity_bootstrapped, 0)
+
+        # Now a brand-new project appears (even if an external agent wrote its JSON first)
+        new_proj = self.config.workspace_root / "fresh-saas"
+        new_proj.mkdir()
+        self.bridge.sync_project_to_antigravity(new_proj, {})
+
+        second_summary = self.bridge.sync_all()
+        self.assertEqual(second_summary.antigravity_bootstrapped, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

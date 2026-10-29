@@ -10,6 +10,7 @@ import os
 import json
 import uuid
 import datetime
+import subprocess
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,7 @@ class ProjectSyncReport:
     project_name: str
     project_path: str
     antigravity_created: bool = False
+    antigravity_bootstrapped: bool = False
     claude_created: bool = False
     cursor_created: bool = False
     cline_created: bool = False
@@ -34,6 +36,7 @@ class ProjectSyncReport:
 class BridgeSummary:
     total_projects: int = 0
     antigravity_synced: int = 0
+    antigravity_bootstrapped: int = 0
     claude_synced: int = 0
     cursor_synced: int = 0
     cline_synced: int = 0
@@ -84,11 +87,55 @@ class WorkspaceBridge:
                 continue
         return registered
 
+    def load_bridge_state(self) -> Dict[str, Any]:
+        """Load persistent state tracking Antigravity conversation bootstrap status."""
+        state_file = self.config.bridge_state_file
+        if state_file.exists():
+            try:
+                data = json.loads(state_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    data.setdefault("initialized", False)
+                    data.setdefault("bootstrapped_projects", {})
+                    return data
+            except Exception:
+                pass
+        return {"initialized": False, "bootstrapped_projects": {}}
+
+    def save_bridge_state(self, state: Dict[str, Any]) -> None:
+        """Persist bridge state safely to disk."""
+        state_file = self.config.bridge_state_file
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+    def get_antigravity_project_id(
+        self,
+        project_path: Path,
+        registered_uris: Optional[Dict[str, Path]] = None,
+    ) -> Optional[str]:
+        """Resolve the registered Antigravity project UUID for a given project path."""
+        uris = registered_uris if registered_uris is not None else self.get_registered_antigravity_uris()
+        resolved_path = str(project_path.resolve())
+        config_file = uris.get(f"file://{resolved_path}") or uris.get(resolved_path)
+        if not config_file or not config_file.exists():
+            return None
+        try:
+            data = json.loads(config_file.read_text(encoding="utf-8"))
+            return data.get("id")
+        except Exception:
+            return None
+
     def deduplicate_antigravity_projects(self) -> int:
         """Detect and remove duplicate project configuration files pointing to the same folder."""
         proj_dir = self.config.antigravity_projects_dir
         if not proj_dir.exists():
             return 0
+
+        state = self.load_bridge_state()
+        bootstrapped_ids = {
+            entry.get("project_id")
+            for entry in state.get("bootstrapped_projects", {}).values()
+            if isinstance(entry, dict) and entry.get("project_id")
+        }
 
         groups: Dict[str, List[Tuple[Path, dict]]] = {}
         for f in sorted(proj_dir.glob("*.json")):
@@ -111,13 +158,14 @@ class WorkspaceBridge:
         removed_count = 0
         for norm_path, items in groups.items():
             if len(items) > 1:
-                # Rank items: prioritize files with valid updatedAt, permissionGrants, or more recent mtime
+                # Rank items: preserve bootstrapped project IDs with active conversations first
                 def score(item: Tuple[Path, dict]):
                     file_path, d = item
+                    is_bootstrapped = 1 if d.get("id") in bootstrapped_ids else 0
                     has_updated = 1 if d.get("updatedAt") else 0
                     has_perm = 1 if "permissionGrants" in d else 0
                     mtime = file_path.stat().st_mtime
-                    return (has_updated, has_perm, mtime)
+                    return (is_bootstrapped, has_updated, has_perm, mtime)
 
                 sorted_items = sorted(items, key=score, reverse=True)
                 # Keep the top-ranked item, delete stale duplicates
@@ -192,6 +240,90 @@ class WorkspaceBridge:
         registered_uris[uri] = config_path
         registered_uris[resolved_path] = config_path
         return True
+
+    def bootstrap_antigravity_project(
+        self,
+        project_path: Path,
+        registered_uris: Optional[Dict[str, Path]] = None,
+        force: bool = False,
+    ) -> bool:
+        """Send an initial headless prompt via official Antigravity CLI so the project rises to the top of the sidebar."""
+        if not self.config.is_safe_project_path(project_path):
+            return False
+
+        resolved_path = str(project_path.resolve())
+        state = self.load_bridge_state()
+        bootstrapped_map = state.setdefault("bootstrapped_projects", {})
+
+        if not force and resolved_path in bootstrapped_map:
+            return False
+
+        agy_bin = self.config.agy_binary
+        if not agy_bin.exists():
+            return False
+
+        uris = registered_uris if registered_uris is not None else self.get_registered_antigravity_uris()
+        self.sync_project_to_antigravity(project_path, uris)
+        proj_id = self.get_antigravity_project_id(project_path, uris)
+        if not proj_id:
+            return False
+
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        config_file = uris.get(f"file://{resolved_path}") or uris.get(resolved_path)
+        if config_file and config_file.exists():
+            try:
+                cfg_data = json.loads(config_file.read_text(encoding="utf-8"))
+                cfg_data["updatedAt"] = now_iso
+                config_file.write_text(json.dumps(cfg_data, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+
+        env = os.environ.copy()
+        extra_paths = [str(agy_bin.parent), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        existing_path = env.get("PATH", "")
+        env["PATH"] = ":".join(extra_paths + ([existing_path] if existing_path else []))
+        env["HOME"] = str(self.config.home)
+
+        prompt_text = (
+            f"Do not call any tools or read any files. "
+            f"Reply in Turkish with a single concise line confirming that the '{project_path.name}' project workspace is ready."
+        )
+
+        cmd = [
+            str(agy_bin),
+            "--project",
+            proj_id,
+            "--model",
+            self.config.agy_default_model,
+            "--disable-slash-commands",
+            "--print-timeout",
+            f"{self.config.agy_bootstrap_timeout_sec}s",
+            "-p",
+            prompt_text,
+        ]
+
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=resolved_path,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=self.config.agy_bootstrap_timeout_sec + 15,
+            )
+            if result.returncode == 0:
+                bootstrapped_map[resolved_path] = {
+                    "project_id": proj_id,
+                    "project_name": project_path.name,
+                    "bootstrapped_at": now_iso,
+                }
+                state["initialized"] = True
+                self.save_bridge_state(state)
+                return True
+        except Exception:
+            return False
+
+        return False
 
     def sync_project_to_claude(self, project_path: Path) -> bool:
         """Create Claude Code workspace memory directory and ensure CLAUDE.md exists."""
@@ -332,7 +464,7 @@ class WorkspaceBridge:
 
         return synced_count
 
-    def sync_all(self, sync_company: bool = True) -> BridgeSummary:
+    def sync_all(self, sync_company: bool = True, bootstrap_new: bool = True) -> BridgeSummary:
         """Scan all projects and reconcile workspaces across all AI platforms."""
         summary = BridgeSummary()
 
@@ -343,6 +475,22 @@ class WorkspaceBridge:
         summary.total_projects = len(projects)
 
         registered_uris = self.get_registered_antigravity_uris()
+        state = self.load_bridge_state()
+        if not state.get("initialized"):
+            # Baseline already-registered personal projects so historical projects are not mass-prompted
+            bootstrapped_map = state.setdefault("bootstrapped_projects", {})
+            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+            for project_path in projects:
+                resolved = str(project_path.resolve())
+                existing_id = self.get_antigravity_project_id(project_path, registered_uris)
+                if existing_id and resolved not in bootstrapped_map:
+                    bootstrapped_map[resolved] = {
+                        "project_id": existing_id,
+                        "project_name": project_path.name,
+                        "bootstrapped_at": now_iso,
+                    }
+            state["initialized"] = True
+            self.save_bridge_state(state)
 
         if sync_company:
             self.sync_company_subprojects(registered_uris)
@@ -378,6 +526,11 @@ class WorkspaceBridge:
                 if self.ensure_blueprint_files(project_path):
                     report.blueprint_repaired = True
                     summary.blueprints_repaired += 1
+
+                # 6. Bootstrap newly added personal project in Antigravity so it rises to the top
+                if bootstrap_new and self.bootstrap_antigravity_project(project_path, registered_uris):
+                    report.antigravity_bootstrapped = True
+                    summary.antigravity_bootstrapped += 1
 
             except Exception as e:
                 report.errors.append(str(e))

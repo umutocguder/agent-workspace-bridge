@@ -9,6 +9,7 @@ Command-line interface for the Agent Workspace Bridge.
 import sys
 import argparse
 import logging
+from pathlib import Path
 
 from .config import BridgeConfig
 from .bridge import WorkspaceBridge
@@ -52,6 +53,9 @@ def cmd_doctor(config: BridgeConfig) -> int:
     print(f"  ✓ Antigravity Registered: {len(projects) - len(missing_antigravity)} / {len(projects)}")
     if missing_antigravity:
         print(f"    ↳ Pending Antigravity registration ({len(missing_antigravity)}): {missing_antigravity}")
+
+    agy_status = "Installed" if config.agy_binary.exists() else "Missing"
+    print(f"  ✓ Antigravity CLI (agy): {agy_status} ({config.agy_binary})")
 
     print(f"  ✓ Claude Code Registered: {len(projects) - len(missing_claude)} / {len(projects)}")
     if missing_claude:
@@ -101,6 +105,7 @@ def cmd_sync(config: BridgeConfig) -> int:
     print(f"  • Total projects scanned: {summary.total_projects}")
     print(f"  • Duplicate Antigravity entries cleaned: {summary.duplicates_removed}")
     print(f"  • New Antigravity IDE projects registered: {summary.antigravity_synced}")
+    print(f"  • New Antigravity projects promoted to top via prompt: {summary.antigravity_bootstrapped}")
     print(f"  • New Claude Code project workspaces initialized: {summary.claude_synced}")
     print(f"  • New Cursor rule links configured: {summary.cursor_synced}")
     print(f"  • New Cline rule links configured: {summary.cline_synced}")
@@ -124,6 +129,37 @@ def cmd_watch(config: BridgeConfig, interval: float) -> int:
     return 0
 
 
+def cmd_bump(config: BridgeConfig, target: str) -> int:
+    """Register and send an initial prompt to promote a personal project to the top of Antigravity."""
+    bridge = WorkspaceBridge(config)
+    candidate = Path(target).expanduser()
+    if not candidate.exists():
+        candidate = config.workspace_root / target
+
+    if not candidate.exists() or not candidate.is_dir():
+        print(f"✗ Target project directory not found: {target}")
+        return 1
+
+    if not config.is_safe_project_path(candidate):
+        print(f"✗ Rejected by Rule 1 isolation boundary: {candidate}")
+        return 1
+
+    registered_uris = bridge.get_registered_antigravity_uris()
+    bridge.sync_project_to_antigravity(candidate, registered_uris)
+    bridge.sync_project_to_claude(candidate)
+    bridge.sync_project_to_cursor(candidate)
+    bridge.sync_project_to_cline(candidate)
+    bridge.ensure_blueprint_files(candidate)
+
+    ok = bridge.bootstrap_antigravity_project(candidate, registered_uris=registered_uris, force=True)
+    if ok:
+        print(f"✓ Project '{candidate.name}' promoted to the top of Antigravity via initial prompt.")
+        return 0
+
+    print(f"✗ Could not send bootstrap prompt for '{candidate.name}' (verify agy CLI at {config.agy_binary}).")
+    return 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="agent-workspace-bridge",
@@ -133,6 +169,9 @@ def main(argv=None) -> int:
 
     subparsers.add_parser("doctor", help="Check workspace registration coverage across AI tools")
     subparsers.add_parser("sync", help="Synchronize all projects across Antigravity, Claude, Cursor, and Cline")
+
+    bump_parser = subparsers.add_parser("bump", help="Promote a personal project to the top of Antigravity sidebar")
+    bump_parser.add_argument("project", help="Project name under ~/mycodespaces or path")
 
     watch_parser = subparsers.add_parser("watch", help="Watch workspace directory and sync new projects instantly")
     watch_parser.add_argument("--interval", type=float, default=2.0, help="Polling interval in seconds")
@@ -144,6 +183,8 @@ def main(argv=None) -> int:
         return cmd_doctor(config)
     elif args.command == "sync":
         return cmd_sync(config)
+    elif args.command == "bump":
+        return cmd_bump(config, args.project)
     elif args.command == "watch":
         return cmd_watch(config, args.interval)
     else:

@@ -15,11 +15,23 @@ from typing import List
 class BridgeConfig:
     """System and workspace paths for cross-AI project synchronization."""
     home: Path = field(default_factory=Path.home)
+    agy_default_model: str = "gemini-3.8-flash-low"
+    agy_bootstrap_timeout_sec: int = 45
 
     @property
     def workspace_root(self) -> Path:
         """Personal projects root directory."""
         return self.home / "mycodespaces"
+
+    @property
+    def agy_binary(self) -> Path:
+        """Official Google Antigravity CLI executable path."""
+        return self.home / ".local" / "bin" / "agy"
+
+    @property
+    def bridge_state_file(self) -> Path:
+        """Local state file tracking Antigravity conversation bootstrap status."""
+        return self.home / ".cache" / "agent_workspace_bridge_state.json"
 
     @property
     def company_root(self) -> Path:

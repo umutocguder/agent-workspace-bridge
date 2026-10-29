@@ -34,6 +34,7 @@ def run_single_pass() -> int:
     logging.info(
         f"Reconciliation pass completed: scanned={summary.total_projects}, "
         f"antigravity_synced={summary.antigravity_synced}, "
+        f"antigravity_bootstrapped={summary.antigravity_bootstrapped}, "
         f"claude_synced={summary.claude_synced}, "
         f"cursor_synced={summary.cursor_synced}, "
         f"cline_synced={summary.cline_synced}"
