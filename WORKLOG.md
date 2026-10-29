@@ -30,6 +30,22 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-10-29 13:30] Doctor: Claude Desktop App Session Coverage
+- **Objective**: Make `doctor` show which personal projects are still invisible in the Claude desktop app. The app lists only folders that have a session, so the existing "Claude Code Registered" count (memory folders) reported 100% while the app showed none of the projects.
+- **Architectural Decisions**:
+  - Read-only: `WorkspaceBridge.get_claude_app_session_paths()` reads `~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json` and collects `cwd` of non-archived sessions. The bridge never writes app records; sessions are opened from Claude itself (one top-level session per project, `mycodespaces` sidebar group).
+  - Personal projects only (Rule 1); company projects are not checked for app sessions.
+- **Files Changed**:
+  - [`src/agent_workspace_bridge/config.py`](src/agent_workspace_bridge/config.py): `claude_app_sessions_dir`.
+  - [`src/agent_workspace_bridge/bridge.py`](src/agent_workspace_bridge/bridge.py): `get_claude_app_session_paths()`.
+  - [`src/agent_workspace_bridge/cli.py`](src/agent_workspace_bridge/cli.py): `Claude App Sessions: X / N` line with the missing project list.
+  - Tests: archived/broken records, missing app, doctor output on a fake home.
+- **Verification Results**:
+  - `python3 -m unittest discover -s tests -v`: 16/16 tests passed.
+  - `./bin/agent-workspace-bridge doctor`: `Claude App Sessions: 49 / 60`, listing the 11 projects added after the first Claude sync.
+
+---
+
 ### [2026-10-29 00:58] LaunchAgent Continuous Triggering & Instant Filesystem Watching
 - **Objective**: Configure autonomous regular triggering so that projects are guaranteed to appear across Antigravity, Claude Code, Cursor, and Cline without manual action.
 - **Architectural Enhancements**:

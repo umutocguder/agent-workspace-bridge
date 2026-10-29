@@ -211,6 +211,30 @@ class WorkspaceBridge:
 
         return created
 
+    def get_claude_app_session_paths(self) -> Set[str]:
+        """Collect canonical folders of non-archived Claude desktop app sessions.
+
+        The app builds its project list only from folders that have a session, so a
+        project without one stays invisible there even when its memory folder exists.
+        Session records are read, never written.
+        """
+        paths: Set[str] = set()
+        sessions_dir = self.config.claude_app_sessions_dir
+        if not sessions_dir.exists():
+            return paths
+
+        for f in sessions_dir.glob("*/*/local_*.json"):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if data.get("isArchived"):
+                continue
+            cwd = data.get("cwd")
+            if cwd:
+                paths.add(str(Path(cwd).resolve()))
+        return paths
+
     def sync_project_to_cursor(self, project_path: Path) -> bool:
         """Ensure Cursor recognizes the universal AGENTS.md rule."""
         created = False

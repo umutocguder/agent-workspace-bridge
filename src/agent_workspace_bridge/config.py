@@ -37,6 +37,11 @@ class BridgeConfig:
         return self.home / ".claude" / "projects"
 
     @property
+    def claude_app_sessions_dir(self) -> Path:
+        """Claude desktop app session records (read-only; source of the app's project folder list)."""
+        return self.home / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
+
+    @property
     def codex_config_file(self) -> Path:
         """Codex configuration TOML."""
         return self.home / ".codex" / "config.toml"

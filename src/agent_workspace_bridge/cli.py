@@ -29,10 +29,12 @@ def cmd_doctor(config: BridgeConfig) -> int:
 
     projects = bridge.discover_projects()
     registered_uris = bridge.get_registered_antigravity_uris()
+    claude_app_paths = bridge.get_claude_app_session_paths()
 
     print(f"\nDiscovered Personal Projects ({len(projects)} total):")
     missing_antigravity = []
     missing_claude = []
+    missing_claude_app = []
 
     for p in projects:
         uri = f"file://{p.resolve()}"
@@ -44,6 +46,8 @@ def cmd_doctor(config: BridgeConfig) -> int:
             missing_antigravity.append(p.name)
         if not claude_mem:
             missing_claude.append(p.name)
+        if str(p.resolve()) not in claude_app_paths:
+            missing_claude_app.append(p.name)
 
     print(f"  ✓ Antigravity Registered: {len(projects) - len(missing_antigravity)} / {len(projects)}")
     if missing_antigravity:
@@ -52,6 +56,12 @@ def cmd_doctor(config: BridgeConfig) -> int:
     print(f"  ✓ Claude Code Registered: {len(projects) - len(missing_claude)} / {len(projects)}")
     if missing_claude:
         print(f"    ↳ Pending Claude memory workspace ({len(missing_claude)}): {missing_claude}")
+
+    # The app cannot be populated from here: a session must be opened from Claude itself.
+    print(f"  ✓ Claude App Sessions: {len(projects) - len(missing_claude_app)} / {len(projects)}")
+    if missing_claude_app:
+        print(f"    ↳ No Claude app session yet ({len(missing_claude_app)}): {missing_claude_app}")
+        print("      Ask Claude to sync them: one top-level session per project, 'mycodespaces' group.")
 
     company_projects = bridge.discover_company_projects()
     if company_projects:
