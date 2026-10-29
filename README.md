@@ -55,7 +55,10 @@ Developers working with multiple cutting-edge AI assistants (Google Antigravity,
 # 2. Synchronize all projects across all AI tools immediately
 ./bin/agent-workspace-bridge sync
 
-# 3. Start real-time background directory watcher
+# 3. Promote a specific personal project to the top of Antigravity sidebar via initial prompt
+./bin/agent-workspace-bridge bump <project-name>
+
+# 4. Start real-time background directory watcher
 ./bin/agent-workspace-bridge watch
 ```
 
@@ -110,7 +113,7 @@ python3 -m unittest discover -s tests -v
 ```
 *Expected Result:*
 ```
-Ran 11 tests in 0.025s
+Ran 21 tests in 1.5s
 OK
 ```
 

@@ -8,7 +8,7 @@ This document defines the architecture, conventions, and operational workflows f
 ## 1. Project Overview & Architecture
 `agent-workspace-bridge` is an autonomous multi-AI workspace synchronizer designed by 11Hopem.
 Whenever a new project is created or opened in **Antigravity IDE, Claude Code, Cursor, Codex, or Cline**, this bridge immediately reconciles all other environments:
-1. **Antigravity IDE (`~/.gemini/config/projects/`):** Auto-generates project configuration JSON so the workspace appears in Antigravity's UI.
+1. **Antigravity IDE (`~/.gemini/config/projects/` + `agy` Auto-Promotion):** Auto-generates project configuration JSON and sends a lightweight headless bootstrap prompt (`gemini-3.8-flash-low`) via the official Google Antigravity CLI (`~/.local/bin/agy`) so newly created personal projects immediately rise to the very top of Antigravity's sidebar (`Last Prompt` / `Last Updated`).
 2. **Claude Code (`~/.claude/projects/`):** Pre-allocates project memory directories and writes root `CLAUDE.md` (`@AGENTS.md`).
 3. **Cursor & Cline:** Auto-configures `.cursorrules` and `.clinerules` referencing universal `AGENTS.md`.
 4. **Rule 4 Blueprint Protection:** Ensures every project maintains all 6 required blueprint files.
@@ -58,6 +58,7 @@ python3 -m unittest discover -s tests -v
 ```bash
 ./bin/agent-workspace-bridge doctor
 ./bin/agent-workspace-bridge sync
+./bin/agent-workspace-bridge bump <project-name>
 ./bin/agent-workspace-bridge watch
 ```
 

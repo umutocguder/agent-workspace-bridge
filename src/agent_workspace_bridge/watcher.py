@@ -52,6 +52,7 @@ class WorkspaceWatcher:
                 self.bridge.sync_project_to_cursor(proj_path)
                 self.bridge.sync_project_to_cline(proj_path)
                 self.bridge.ensure_blueprint_files(proj_path)
+                self.bridge.bootstrap_antigravity_project(proj_path, registered_uris)
 
                 if callback:
                     callback(proj_name)

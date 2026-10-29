@@ -29,6 +29,8 @@ class TestBridgeConfig(unittest.TestCase):
         self.assertEqual(self.config.company_root, self.fake_home / "intetra")
         self.assertEqual(self.config.antigravity_projects_dir, self.fake_home / ".gemini" / "config" / "projects")
         self.assertEqual(self.config.claude_projects_dir, self.fake_home / ".claude" / "projects")
+        self.assertEqual(self.config.agy_binary, self.fake_home / ".local" / "bin" / "agy")
+        self.assertEqual(self.config.bridge_state_file, self.fake_home / ".cache" / "agent_workspace_bridge_state.json")
 
     def test_isolation_boundary_enforcement(self):
         """Verify company projects in intetra/ are strictly rejected (Rule 1)."""

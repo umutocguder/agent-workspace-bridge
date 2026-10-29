@@ -76,6 +76,29 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-10-29 14:22] Antigravity Sidebar Auto-Promotion via Official CLI (`agy`) Bootstrap Prompt
+- **Objective**: Ensure every newly created personal project under `~/mycodespaces/` immediately appears at the very top (`#1`) of the Antigravity sidebar instead of sinking below projects with active conversations.
+- **Root Cause & Architectural Decisions**:
+  - Antigravity's sidebar orders projects by recent conversation activity (`Last Prompt`), placing `0-conversation` projects at the bottom even when `~/.gemini/config/projects/<uuid>.json` has a fresh `updatedAt` timestamp.
+  - Installed the official Google Antigravity 2.x CLI (`v1.4.10`) at `~/.local/bin/agy` and repaired the legacy `~/.antigravity/antigravity/bin/agy` symlink.
+  - Added `WorkspaceBridge.bootstrap_antigravity_project()` in `bridge.py` using `agy --project <uuid> --model gemini-3.8-flash-low --disable-slash-commands --print-timeout 45s -p ...` (`shell=False`) to initialize a lightweight workspace-ready conversation on new personal projects.
+  - Added `~/.cache/agent_workspace_bridge_state.json` state tracking so existing historical projects are baselined once without spam, while every newly added project is promoted once automatically (even if another AI agent created its `<uuid>.json` moments earlier).
+  - Updated `deduplicate_antigravity_projects()` to prioritize preserving project IDs that already own bootstrapped conversations over later duplicate JSON files.
+  - Added `./bin/agent-workspace-bridge bump <project>` CLI subcommand for explicit on-demand top promotion, enforcing Rule 1 strict company isolation (`~/intetra/*` blocked).
+  - Configured `EnvironmentVariables` (`HOME`, `PATH` with `~/.local/bin`) in `com.11hopem.agent-workspace-bridge.plist` and reloaded the LaunchAgent via `launchctl`.
+- **Files Changed**:
+  - [`src/agent_workspace_bridge/config.py`](src/agent_workspace_bridge/config.py): Added `agy_binary`, `bridge_state_file`, model, and timeout settings.
+  - [`src/agent_workspace_bridge/bridge.py`](src/agent_workspace_bridge/bridge.py): Implemented `bootstrap_antigravity_project()`, state persistence, and conversation-aware deduplication ranking.
+  - [`src/agent_workspace_bridge/watcher.py`](src/agent_workspace_bridge/watcher.py): Wired automatic bootstrap promotion on live directory creation.
+  - [`src/agent_workspace_bridge/cli.py`](src/agent_workspace_bridge/cli.py): Added `bump` subcommand and `agy` status reporting in `doctor`.
+  - [`daemon/service.py`](daemon/service.py) & [`daemon/com.11hopem.agent-workspace-bridge.plist`](daemon/com.11hopem.agent-workspace-bridge.plist): Daemon logging and LaunchAgent `PATH` environment.
+  - [`tests/test_bridge.py`](tests/test_bridge.py), [`tests/test_cli.py`](tests/test_cli.py), [`tests/test_config.py`](tests/test_config.py): Added 5 new unit tests covering bootstrap idempotency, Rule 1 rejection, deduplication priority, baseline seeding, and CLI `bump`.
+- **Verification Results**:
+  - `PYTHONPATH=src python3 -m unittest discover -s tests -v`: 21/21 tests passed (100% pass rate).
+  - Live verified `marketing-academy` promotion via `agy` and `launchctl` daemon reload (`exit 0`).
+
+---
+
 ### [2026-10-29 13:30] Antigravity Project Deduplication Engine & Path Normalization
 - **Objective**: Prevent and eliminate duplicate project listings in Antigravity IDE UI caused when Antigravity generates its own configuration file alongside the bridge's pre-registered configuration file, or due to URL encoding discrepancies (`%20` vs space, symlink resolution).
 - **Architectural Enhancements**:
