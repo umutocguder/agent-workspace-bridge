@@ -5,6 +5,21 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-10-29 15:00] Low-Model Antigravity Promotion & CLI-to-IDE Conversation Synchronization
+- **Objective**: Execute lightweight bootstrap prompts via Antigravity low model (`gemini-3.8-flash-low`) across all newly opened and newly registered projects so they immediately rise to the very top (#1 to #24) of Antigravity IDE's sidebar.
+- **Root Cause & Architectural Discovery**:
+  - `~/.local/bin/agy` CLI records prompt sessions in `~/.gemini/antigravity-cli/conversation_summaries.db`, while the Antigravity IDE sidebar UI reads from `~/.gemini/antigravity/conversation_summaries.db`.
+  - Implemented `WorkspaceBridge.sync_cli_conversations_to_antigravity()` to automatically bridge SQLite conversation summaries, conversation databases (`conversations/<id>.db`), and transcripts (`brain/<id>`) into Antigravity IDE.
+  - Implemented unified URI extraction supporting both v2 `projectResources.resources` and legacy v1 `sources`, cleaning up duplicate project JSONs and remapping SQLite conversations.
+- **Verification Results**:
+  - Ran `gemini-3.8-flash-low` prompts across all 23 newly opened projects (including `Linkedin Easy Apply (CV)`, `dmi-dti-web`, `aus-*`, and all newly created personal projects).
+  - All 23 projects responded with 100% success (`[OK]`).
+  - Synced 137 conversation records from CLI to IDE.
+  - Verified `conversation_summaries.db`: all newly created/opened projects now occupy positions `#1` to `#24` at the very top of Antigravity IDE's project sidebar.
+  - Full test suite: 21/21 tests passed (100% success rate).
+
+---
+
 ### [2026-10-29 00:45] Initial Project Scaffolding, Autonomous Test Suite, and System Integration
 - **Objective**: Build an autonomous cross-AI project workspace synchronizer that connects Antigravity IDE, Claude Code, Cursor, Codex, and Cline so that when any project is created or opened in one tool, all other tools automatically register the workspace, memory folders, and rule configurations.
 - **Architectural Decisions**:
