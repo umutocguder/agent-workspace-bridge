@@ -179,6 +179,27 @@ class TestWorkspaceBridge(unittest.TestCase):
         self.assertEqual(len(remaining), 1)
         self.assertEqual(remaining[0].name, "full-2.json")
 
+    def test_get_claude_app_session_paths(self):
+        """Verify only non-archived Claude app sessions count, and broken records are skipped."""
+        sessions = self.config.claude_app_sessions_dir / "account-id" / "org-id"
+        sessions.mkdir(parents=True)
+        live = self.config.workspace_root / "live-app"
+        archived = self.config.workspace_root / "old-app"
+        live.mkdir()
+        archived.mkdir()
+
+        (sessions / "local_a.json").write_text(json.dumps({"cwd": str(live), "isArchived": False}))
+        (sessions / "local_b.json").write_text(json.dumps({"cwd": str(archived), "isArchived": True}))
+        (sessions / "local_c.json").write_text("{not json")
+        (sessions / "scheduled-tasks.json").write_text(json.dumps({"cwd": str(archived)}))
+
+        paths = self.bridge.get_claude_app_session_paths()
+        self.assertEqual(paths, {str(live.resolve())})
+
+    def test_get_claude_app_session_paths_without_app(self):
+        """Verify a machine without the Claude app reports no sessions instead of failing."""
+        self.assertEqual(self.bridge.get_claude_app_session_paths(), set())
+
 
 if __name__ == "__main__":
     unittest.main()
