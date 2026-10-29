@@ -10,9 +10,10 @@ import os
 import json
 import uuid
 import datetime
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Dict, Set, Any, Optional
+from typing import List, Dict, Set, Any, Optional, Tuple
 
 from .config import BridgeConfig
 
@@ -37,6 +38,7 @@ class BridgeSummary:
     cursor_synced: int = 0
     cline_synced: int = 0
     blueprints_repaired: int = 0
+    duplicates_removed: int = 0
     reports: List[ProjectSyncReport] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
 
@@ -47,9 +49,22 @@ class WorkspaceBridge:
     def __init__(self, config: Optional[BridgeConfig] = None):
         self.config = config or BridgeConfig()
 
+    @staticmethod
+    def normalize_uri_path(uri: str) -> str:
+        """Extract canonical absolute filesystem path from a folderUri string."""
+        if not uri:
+            return ""
+        unquoted = urllib.parse.unquote(uri)
+        if unquoted.startswith("file://"):
+            unquoted = unquoted[7:]
+        try:
+            return str(Path(unquoted).resolve())
+        except Exception:
+            return unquoted
+
     def get_registered_antigravity_uris(self) -> Dict[str, Path]:
-        """Map registered folderUris in Antigravity to their json config paths."""
-        registered = {}
+        """Map registered folderUris and canonical paths in Antigravity to their json config paths."""
+        registered: Dict[str, Path] = {}
         proj_dir = self.config.antigravity_projects_dir
         if not proj_dir.exists():
             return registered
@@ -58,12 +73,62 @@ class WorkspaceBridge:
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
                 for res in data.get("projectResources", {}).get("resources", []):
-                    gf = res.get("gitFolder", {}).get("folderUri")
-                    if gf:
-                        registered[gf] = f
+                    raw_uri = res.get("gitFolder", {}).get("folderUri") or res.get("folderUri")
+                    if raw_uri:
+                        registered[raw_uri] = f
+                        norm = self.normalize_uri_path(raw_uri)
+                        if norm:
+                            registered[norm] = f
+                            registered[f"file://{norm}"] = f
             except Exception:
                 continue
         return registered
+
+    def deduplicate_antigravity_projects(self) -> int:
+        """Detect and remove duplicate project configuration files pointing to the same folder."""
+        proj_dir = self.config.antigravity_projects_dir
+        if not proj_dir.exists():
+            return 0
+
+        groups: Dict[str, List[Tuple[Path, dict]]] = {}
+        for f in sorted(proj_dir.glob("*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+                resources = data.get("projectResources", {}).get("resources", [])
+                found_path = None
+                for res in resources:
+                    raw_uri = res.get("gitFolder", {}).get("folderUri") or res.get("folderUri")
+                    if raw_uri:
+                        found_path = self.normalize_uri_path(raw_uri)
+                        break
+                if found_path:
+                    if found_path not in groups:
+                        groups[found_path] = []
+                    groups[found_path].append((f, data))
+            except Exception:
+                continue
+
+        removed_count = 0
+        for norm_path, items in groups.items():
+            if len(items) > 1:
+                # Rank items: prioritize files with valid updatedAt, permissionGrants, or more recent mtime
+                def score(item: Tuple[Path, dict]):
+                    file_path, d = item
+                    has_updated = 1 if d.get("updatedAt") else 0
+                    has_perm = 1 if "permissionGrants" in d else 0
+                    mtime = file_path.stat().st_mtime
+                    return (has_updated, has_perm, mtime)
+
+                sorted_items = sorted(items, key=score, reverse=True)
+                # Keep the top-ranked item, delete stale duplicates
+                for dup_file, _ in sorted_items[1:]:
+                    try:
+                        dup_file.unlink()
+                        removed_count += 1
+                    except Exception:
+                        pass
+
+        return removed_count
 
     def discover_projects(self) -> List[Path]:
         """Discover valid project directories inside personal workspace_root."""
@@ -81,8 +146,9 @@ class WorkspaceBridge:
 
     def sync_project_to_antigravity(self, project_path: Path, registered_uris: Dict[str, Path]) -> bool:
         """Register the project in Antigravity IDE if not already registered."""
-        uri = f"file://{project_path.resolve()}"
-        if uri in registered_uris:
+        resolved_path = str(project_path.resolve())
+        uri = f"file://{resolved_path}"
+        if uri in registered_uris or resolved_path in registered_uris:
             return False
 
         proj_dir = self.config.antigravity_projects_dir
@@ -124,6 +190,7 @@ class WorkspaceBridge:
 
         config_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
         registered_uris[uri] = config_path
+        registered_uris[resolved_path] = config_path
         return True
 
     def sync_project_to_claude(self, project_path: Path) -> bool:
@@ -244,6 +311,10 @@ class WorkspaceBridge:
     def sync_all(self, sync_company: bool = True) -> BridgeSummary:
         """Scan all projects and reconcile workspaces across all AI platforms."""
         summary = BridgeSummary()
+
+        # Deduplicate existing Antigravity projects before reconciliation
+        summary.duplicates_removed = self.deduplicate_antigravity_projects()
+
         projects = self.discover_projects()
         summary.total_projects = len(projects)
 
