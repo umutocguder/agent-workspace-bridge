@@ -69,3 +69,6 @@ secrets.plist
 id_rsa*
 id_ed25519*
 *.token
+
+# graphify generated knowledge graph
+graphify-out/
