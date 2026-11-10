@@ -5,6 +5,27 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-11-10 11:35] Project Deduplication, Canonical Name Preservation & 1:1 Workspace Reconciliation
+- **Objective**: Consolidate duplicate/stale project definitions in Antigravity IDE (`~/.gemini/config/projects/`) and Claude Code so each project has exactly one clean, canonical 1:1 project representation with its most descriptive name, reassigning orphaned SQLite conversations and executing cross-AI synchronization.
+- **Architectural & Data Changes**:
+  - Identified and merged duplicate/stale project configs pointing to identical or superseded repositories:
+    - `aus-field-android` (empty folder config `7a3187d9-e0bf-490d-a603-de1df9eac8a9` deleted; canonical active repo `3a48e87b-3a63-4cfb-bf2a-18a2bfbb7647` preserved with clean name `aus-field-android`).
+    - `aus-field-ios` (stale trailing dash config `efe7cc03-d57c-4cae-8b39-8e84a080a418` deleted; active repo `27f76d14-c6d1-481c-9b24-418a572a7666` renamed to clean `aus-field-ios`).
+    - `aus-citizen-ios` (stale config `0aa4d8ab-5c27-4f9f-816c-112fe977acf0` deleted; active repo `a88b95d1-fe68-477a-82e2-44e584a68790` renamed to clean `aus-citizen-ios`).
+    - `dmi-dti-web` (stale archive `ed0e00b5-2469-4577-a3b6-00c37e148144` deleted; primary project `aa5d9646-8504-4131-8174-38306de038b1` preserved).
+    - `aus-internal-ios` (renamed from generic `aus` in `b6ac32ab-50fc-4cbe-91d2-9f6c6989af1e`).
+    - `hgs-android` (renamed from truncated `hgs and` in `8a4d91c2-5b1e-4f83-9c2a-7e31b60d4f92`).
+    - `cross-agent-memory` (renamed from generic `AI repos` in `ef948245-fb52-4796-8755-b0a98b67b5f4`).
+    - `Linkedin Not Easy Apply` (dead GoogleDrive resume config `a2ab08d2-6c62-476b-a399-18396b39c922` deleted and conversations migrated to `df2d885e-43a7-4cd5-8a4a-2d6f4b080213`).
+  - Reassigned all orphaned conversation summaries in `~/.gemini/antigravity/conversation_summaries.db` to their canonical project IDs.
+  - Enhanced `discover_company_projects()` in `src/agent_workspace_bridge/bridge.py` with safe exclusion filtering for superseded/stale folders.
+  - Executed `./bin/agent-workspace-bridge sync` and verified 100% clean reconciliation across all 64 personal projects and 12 company projects.
+- **Verification**:
+  - `python3 -m unittest discover -s tests`: 21/21 tests passed (100%).
+  - `./bin/agent-workspace-bridge doctor`: 64/64 personal projects and 12/12 company projects cleanly recognized without duplicates.
+
+---
+
 ### [2026-10-29 15:00] Low-Model Antigravity Promotion & CLI-to-IDE Conversation Synchronization
 - **Objective**: Execute lightweight bootstrap prompts via Antigravity low model (`gemini-3.8-flash-low`) across all newly opened and newly registered projects so they immediately rise to the very top (#1 to #24) of Antigravity IDE's sidebar.
 - **Root Cause & Architectural Discovery**:

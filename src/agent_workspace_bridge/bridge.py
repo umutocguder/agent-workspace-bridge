@@ -536,9 +536,25 @@ class WorkspaceBridge:
         if not root.exists():
             return projects
 
+        excluded_names = {
+            "aus-field-android",  # Empty folder superseded by last-aus-field-android
+            "aus-field-ios-",     # Stale duplicate ending in '-' superseded by last-aus-field-ios
+            "aus-citizen-ios",    # Stale duplicate superseded by last-aus-citizen-ios
+            "dmi-dti-web-arsiv",  # Archive folder superseded by dmi-dti-web
+        }
+
         for entry in root.iterdir():
-            if entry.is_dir() and not entry.name.startswith(".") and "copy" not in entry.name.lower():
-                projects.append(entry)
+            if (
+                entry.is_dir()
+                and not entry.name.startswith(".")
+                and "copy" not in entry.name.lower()
+                and entry.name not in excluded_names
+            ):
+                try:
+                    if any(entry.iterdir()):
+                        projects.append(entry)
+                except Exception:
+                    projects.append(entry)
 
         return sorted(projects, key=lambda p: p.name.lower())
 
