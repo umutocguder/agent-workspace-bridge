@@ -65,7 +65,10 @@ python3 -m unittest discover -s tests -v
 ---
 
 ## 4. Strict Engineering Rules
-- **Language Boundary (Rule 3):** 100% English code, comments, docstrings, error messages, and tests. User conversations in Turkish.
-- **Brand Attribution (Rule 9):** `Created by 11Hopem`, official link: `https://11hopem.com`. Strictly NO 'Software Ltd. Şti.'.
-- **Confidentiality (Rule 1):** Personal projects only; zero interaction with `/Users/umut/intetra/*`.
-- **Testing Standard (Rule 8):** Zero untested code. All changes must pass tests before commit.
+- **Brand Attribution :** `Created by 11Hopem`, official link: `https://11hopem.com`. Strictly NO 'Software Ltd. Şti.'.
+- **Confidentiality :** Personal projects only; zero interaction with `/Users/umut/intetra/*`.
+- **Testing Standard :** Zero untested code. All changes must pass tests before commit.
+
+## Shared rules
+Language, tests, signature, branches, commits, publishing and security follow the shared rules: read `/Users/umut/AGENTS.md` first.
+Work on `dev`; `master` is only for shipped versions: `/Users/umut/ai-context/kurallar/git-ve-yayin.md`.
