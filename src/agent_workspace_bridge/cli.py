@@ -120,6 +120,45 @@ def cmd_sync(config: BridgeConfig) -> int:
     return 0
 
 
+def cmd_watch(config: BridgeConfig, interval: float) -> int:
+    """Run foreground directory watcher."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    watcher = WorkspaceWatcher(config, poll_interval=interval)
+    watcher.run_forever()
+    return 0
+
+
+def cmd_bump(config: BridgeConfig, target: str) -> int:
+    """Register and send an initial prompt to promote a personal project to the top of Antigravity."""
+    bridge = WorkspaceBridge(config)
+    candidate = Path(target).expanduser()
+    if not candidate.exists():
+        candidate = config.workspace_root / target
+
+    if not candidate.exists() or not candidate.is_dir():
+        print(f"✗ Target project directory not found: {target}")
+        return 1
+
+    if not config.is_safe_project_path(candidate):
+        print(f"✗ Rejected by Rule 1 isolation boundary: {candidate}")
+        return 1
+
+    registered_uris = bridge.get_registered_antigravity_uris()
+    bridge.sync_project_to_antigravity(candidate, registered_uris)
+    bridge.sync_project_to_claude(candidate)
+    bridge.sync_project_to_cursor(candidate)
+    bridge.sync_project_to_cline(candidate)
+    bridge.ensure_blueprint_files(candidate)
+
+    ok = bridge.bootstrap_antigravity_project(candidate, registered_uris=registered_uris, force=True)
+    if ok:
+        print(f"✓ Project '{candidate.name}' promoted to the top of Antigravity via initial prompt.")
+        return 0
+
+    print(f"✗ Could not send bootstrap prompt for '{candidate.name}' (verify agy CLI at {config.agy_binary}).")
+    return 1
+
+
 def cmd_rename(config: BridgeConfig, apply: bool) -> int:
     """Apply the names in ai-context/project-names.json to every tool and Markdown file."""
     report = rename_all(config, apply=apply)
