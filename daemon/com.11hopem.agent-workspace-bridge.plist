@@ -24,6 +24,9 @@
     <key>WatchPaths</key>
     <array>
         <string>/Users/umut/mycodespaces</string>
+        <!-- Both apps rewrite blob_storage only on launch, so opening either one starts a sync -->
+        <string>/Users/umut/Library/Application Support/Claude/blob_storage</string>
+        <string>/Users/umut/Library/Application Support/Antigravity/blob_storage</string>
     </array>
     <key>StandardOutPath</key>
     <string>/Users/umut/.cache/agent_workspace_bridge.log</string>
