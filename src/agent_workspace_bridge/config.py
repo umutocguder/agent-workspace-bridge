@@ -8,7 +8,8 @@ Paths and environment configuration for workspace bridging.
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List
+from typing import Any, Dict, List
+import json
 
 
 @dataclass
@@ -17,6 +18,24 @@ class BridgeConfig:
     home: Path = field(default_factory=Path.home)
     agy_default_model: str = "gemini-3.8-flash-low"
     agy_bootstrap_timeout_sec: int = 45
+
+    @property
+    def antigravity_categories_file(self) -> Path:
+        """Optional JSON file defining consolidated Antigravity sidebar categories."""
+        return self.home / ".gemini" / "config" / "antigravity_categories.json"
+
+    def load_antigravity_categories(self) -> Dict[str, Any]:
+        """Load consolidated Antigravity category config if present, else return empty dict."""
+        cfg_file = self.antigravity_categories_file
+        if not cfg_file.exists():
+            return {}
+        try:
+            data = json.loads(cfg_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("enabled") and isinstance(data.get("categories"), list):
+                return data
+        except Exception:
+            pass
+        return {}
 
     @property
     def workspace_root(self) -> Path:
