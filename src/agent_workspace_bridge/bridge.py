@@ -381,6 +381,14 @@ class WorkspaceBridge:
         registered_uris[resolved_path] = config_path
         return True
 
+    def has_antigravity_chat(self, project_name: str) -> bool:
+        """True when a chat already carries this project's name, archived or not, so a moved folder opens no second one."""
+        annotations = self.config.home / ".gemini" / "antigravity" / "annotations"
+        wanted = f"title:{json.dumps(project_name)}".lower()
+        return any(
+            wanted in f.read_text(encoding="utf-8", errors="ignore").lower() for f in annotations.glob("*.pbtxt")
+        )
+
     def bootstrap_antigravity_project(
         self,
         project_path: Path,
@@ -395,7 +403,7 @@ class WorkspaceBridge:
         state = self.load_bridge_state()
         bootstrapped_map = state.setdefault("bootstrapped_projects", {})
 
-        if not force and resolved_path in bootstrapped_map:
+        if not force and (resolved_path in bootstrapped_map or self.has_antigravity_chat(project_path.name)):
             return False
 
         agy_bin = self.config.agy_binary
