@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .config import BridgeConfig
 from .bridge import WorkspaceBridge
+from .sidebar import Sidebar
 from .renamer import rename_all
 from .watcher import WorkspaceWatcher
 
@@ -120,6 +121,19 @@ def cmd_sync(config: BridgeConfig) -> int:
     return 0
 
 
+def cmd_sidebar(config: BridgeConfig) -> int:
+    """Show how the two sidebars differ from the project index notes."""
+    sidebar = Sidebar(config)
+    wanted = sidebar.wanted()
+    print(f"Project index: {len(wanted)} chats")
+    differences = sidebar.differences(wanted)
+    for app, lines in differences.items():
+        print(f"{'✗' if lines else '✓'} {app}: {len(lines)} difference(s)")
+        for line in lines:
+            print(f"    {line}")
+    return 1 if any(differences.values()) else 0
+
+
 def cmd_watch(config: BridgeConfig, interval: float) -> int:
     """Run foreground directory watcher."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -178,6 +192,8 @@ def main(argv=None) -> int:
     subparsers.add_parser("doctor", help="Check workspace registration coverage across AI tools")
     subparsers.add_parser("sync", help="Synchronize all projects across Antigravity, Claude, Cursor, and Cline")
 
+    subparsers.add_parser("sidebar", help="Compare both sidebars with the project index notes")
+
     bump_parser = subparsers.add_parser("bump", help="Promote a personal project to the top of Antigravity sidebar")
     bump_parser.add_argument("project", help="Project name under ~/Job or path")
 
@@ -194,6 +210,8 @@ def main(argv=None) -> int:
         return cmd_doctor(config)
     elif args.command == "sync":
         return cmd_sync(config)
+    elif args.command == "sidebar":
+        return cmd_sidebar(config)
     elif args.command == "bump":
         return cmd_bump(config, args.project)
     elif args.command == "rename":

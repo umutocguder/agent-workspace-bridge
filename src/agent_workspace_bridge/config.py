@@ -87,6 +87,11 @@ class BridgeConfig:
         return self.ai_context_dir / "01-projeler.md"
 
     @property
+    def company_projects_index(self) -> Path:
+        """Markdown index of company chats; stays on this Mac, never in a repository."""
+        return self.ai_context_dir / "projeler" / "intetra-projeler.md"
+
+    @property
     def okf_projects_concept(self) -> Path:
         """OKF v0.2 semantic project concept."""
         return self.ai_context_dir / "hafiza" / "semantic" / "proje-haritasi.md"
