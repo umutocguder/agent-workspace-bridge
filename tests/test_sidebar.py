@@ -1,0 +1,120 @@
+# Created by 11Hopem
+# Copyright (c) 2026 11Hopem. All rights reserved.
+# Licensed under 11Hopem Proprietary License.
+
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from agent_workspace_bridge.config import BridgeConfig
+from agent_workspace_bridge.sidebar import OPENER, Chat, Sidebar, compare, parse_index
+
+PERSONAL, FAMILY = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+INDEX = """
+## Personal (`~/Job/personal`)
+| Klasör | Ne |
+|---|---|
+| **app-one** | x |
+## Family (`~/Job/family`)
+| **app-two** | x |
+## Arşivlenen Projeler
+| **old-app** | `Personal` |
+## Kenar çubuğunda ek sohbetler
+| **General** | Personal | x |
+"""
+
+
+class TestSidebar(unittest.TestCase):
+    """The project index decides what both sidebars show."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.config = BridgeConfig(home=Path(self.temp.name))
+        self.config.antigravity_categories_file.parent.mkdir(parents=True)
+        self.config.antigravity_categories_file.write_text(json.dumps({"enabled": True, "categories": [
+            {"id": PERSONAL, "name": "Personal"}, {"id": FAMILY, "name": "Family"}]}))
+        self.config.master_projects_index.parent.mkdir(parents=True)
+        self.config.master_projects_index.write_text(INDEX)
+        self.ide = self.config.home / ".gemini" / "antigravity"
+        (self.ide / "annotations").mkdir(parents=True)
+        with sqlite3.connect(self.ide / "conversation_summaries.db") as db:
+            db.execute("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT,"
+                       " step_count INT, project_id TEXT, parent_conversation_id TEXT, raw_summary BLOB)")
+        self.sidebar = Sidebar(self.config)
+        self.sidebar.antigravity_running = lambda: False
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def add(self, cid, title, project, steps=50, preview="hi"):
+        raw = f"<{cid} {title} {project}>".encode()
+        with sqlite3.connect(self.ide / "conversation_summaries.db") as db:
+            db.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,'',?)",
+                       (cid, title, preview, steps, project, raw))
+        with open(self.ide / "agyhub_summaries_proto.pb", "ab") as hub:
+            hub.write(raw)
+        (self.ide / "annotations" / f"{cid}.pbtxt").write_text(f'title:"{title}"\nlast_user_view_time:{{seconds:1}}\n')
+
+    def test_a_move_reaches_the_chat_files_antigravity_rebuilds_its_list_from(self):
+        self.add("c1", "app-one", "33333333-3333-3333-3333-333333333333")
+        stores = [self.ide / "conversations", self.ide.parent / "antigravity-cli" / "conversations"]
+        for store in stores:
+            store.mkdir(parents=True)
+            with sqlite3.connect(store / "c1.db") as db:
+                db.execute("CREATE TABLE trajectory_metadata_blob (id TEXT, data BLOB)")
+                db.execute("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)",
+                           (b"\x1a\x24" + FAMILY.encode() + b"\x92\x01\x24" + FAMILY.encode() + b"z",))
+        self.assertEqual(self.sidebar.reconcile()["Antigravity"],
+                         ["missing: Family / app-two", "missing: Personal / General"])
+        for store in stores:
+            with sqlite3.connect(store / "c1.db") as db:
+                self.assertEqual(db.execute("SELECT data FROM trajectory_metadata_blob").fetchone()[0],
+                                 b"\x1a\x24" + FAMILY.encode() + b"\x92\x01\x24" + PERSONAL.encode() + b"z")
+
+    def test_index_rows_become_chats(self):
+        self.assertEqual(parse_index(INDEX, ["Personal", "Family"]),
+                         {"app-one": "Personal", "app-two": "Family", "General": "Personal"})
+
+    def test_compare_prefers_the_real_chat_over_an_empty_duplicate(self):
+        diff = compare({"a": "S"}, [Chat("empty", "a", "S", True), Chat("real", "A", "S")])
+        self.assertEqual([c.chat_id for c in diff.extra], ["empty"])
+        self.assertEqual([(c.chat_id, n) for c, n in diff.renamed], [("real", "a")])
+
+    def test_reconcile_moves_renames_and_archives_only_empty_chats(self):
+        self.add("c1", "App-One", FAMILY)
+        self.add("c2", "app-one", PERSONAL, steps=2, preview=OPENER + " x")
+        self.add("c3", "app-two", FAMILY)
+        self.add("c4", "my own talk", PERSONAL)
+        left = self.sidebar.reconcile()["Antigravity"]
+        self.assertEqual(left, ["missing: Personal / General", "not in the index: Personal / my own talk"])
+        note = (self.ide / "annotations" / "c1.pbtxt").read_text()
+        self.assertEqual(note, 'title:"app-one"\nlast_user_view_time:{seconds:1}\n')
+        self.assertIn(f"<c1 App-One {PERSONAL}>".encode(), (self.ide / "agyhub_summaries_proto.pb").read_bytes())
+        self.assertIn("archived:true", (self.ide / "annotations" / "c2.pbtxt").read_text())
+        self.assertNotIn("archived", (self.ide / "annotations" / "c4.pbtxt").read_text())
+
+    def test_nothing_is_written_while_antigravity_is_open(self):
+        self.add("c1", "app-one", FAMILY)
+        self.sidebar.antigravity_running = lambda: True
+        self.assertIn("wrong section: app-one is in Family, belongs in Personal", self.sidebar.reconcile()["Antigravity"])
+        with self.assertRaises(RuntimeError):
+            self.sidebar.apply_to_antigravity({"c1": {"section": "Personal"}})
+
+    def test_claude_sections_come_from_the_app_settings(self):
+        records = self.config.claude_app_sessions_dir / "a" / "b"
+        records.mkdir(parents=True)
+        for sid, extra in (("local_1", {}), ("local_2", {"isArchived": True}), ("local_3", {"forkedFromSessionId": "x"})):
+            (records / f"{sid}.json").write_text(json.dumps({"sessionId": sid, "title": "app-one", **extra}))
+        scope = {"groups": [{"id": "cg-1", "name": "Personal"}], "assignments": {"code:local_1": "cg-1"}}
+        (self.config.claude_app_sessions_dir.parent / "claude_desktop_config.json").write_text(
+            json.dumps({"preferences": {"epitaxyPrefs": {"dframe-group-scopes": {"a/b": scope}}}}))
+        self.assertEqual(self.sidebar.claude_chats(), [Chat("local_1", "app-one", "Personal")])
+
+
+if __name__ == "__main__":
+    unittest.main()

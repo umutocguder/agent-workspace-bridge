@@ -6,8 +6,10 @@
 Background Daemon Service for Agent Workspace Bridge.
 """
 
-import sys
+import json
 import logging
+import subprocess
+import sys
 from pathlib import Path
 
 src_dir = Path(__file__).resolve().parent.parent / "src"
@@ -16,12 +18,30 @@ if str(src_dir) not in sys.path:
 
 from agent_workspace_bridge.config import BridgeConfig
 from agent_workspace_bridge.bridge import WorkspaceBridge
+from agent_workspace_bridge.sidebar import Sidebar
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[logging.StreamHandler(sys.stdout)],
 )
+
+
+def report_sidebars(config: BridgeConfig, bridge: WorkspaceBridge) -> None:
+    """Align the sidebars with the project index; notify once when something new is left to do."""
+    left = [f"{app}: {line}" for app, lines in Sidebar(config).reconcile().items() for line in lines]
+    state = bridge.load_bridge_state()
+    known = state.get("sidebar_differences", [])
+    if left == known:
+        return
+    state["sidebar_differences"] = left
+    bridge.save_bridge_state(state)
+    for line in left:
+        logging.info(f"Sidebar differs: {line}")
+    if set(left) - set(known):
+        text = f"{len(left)} fark var. Claude'da agent-workspace-bridge sohbetine 'eşitle' yaz."
+        script = f"display notification {json.dumps(text, ensure_ascii=False)} with title \"Proje listesi eşit değil\""
+        subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True)
 
 
 def run_single_pass() -> int:
@@ -39,6 +59,11 @@ def run_single_pass() -> int:
         f"cursor_synced={summary.cursor_synced}, "
         f"cline_synced={summary.cline_synced}"
     )
+
+    try:
+        report_sidebars(config, bridge)
+    except Exception as e:
+        summary.errors.append(f"sidebar: {e}")
 
     if summary.errors:
         for err in summary.errors:

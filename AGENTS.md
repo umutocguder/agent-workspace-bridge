@@ -12,7 +12,8 @@ Whenever a new project is created or opened in **Antigravity IDE, Claude Code, C
 2. **Claude Code (`~/.claude/projects/`):** Pre-allocates project memory directories and writes root `CLAUDE.md` (`@AGENTS.md`).
 3. **Cursor & Cline:** Auto-configures `.cursorrules` and `.clinerules` referencing universal `AGENTS.md`.
 4. **Rule 4 Blueprint Protection:** Ensures every project maintains all 6 required blueprint files.
-5. **Continuous File Watcher:** Background daemon watching `~/mycodespaces/` for sub-second synchronization.
+5. **Continuous File Watcher:** Background daemon watching `~/Job/` for sub-second synchronization.
+6. **Sidebars (`sidebar.py`):** `ai-context/01-projeler.md` (and the local company note) is the only source for chat names and sections. Antigravity is written only while closed, with a backup in `~/.cache/agent_workspace_bridge_backup/`; Claude is only compared and reported. Chats that hold user messages are never archived automatically.
 
 ---
 
@@ -29,6 +30,7 @@ agent-workspace-bridge/
 │       ├── __init__.py
 │       ├── config.py                   # Paths and strict isolation rules
 │       ├── bridge.py                   # Multi-agent workspace reconciler
+│       ├── sidebar.py                  # Sidebars equal to the project index
 │       ├── watcher.py                  # Live directory watcher
 │       └── cli.py                      # CLI entry point (doctor, sync, watch)
 ├── tests/
@@ -58,6 +60,7 @@ python3 -m unittest discover -s tests -v
 ```bash
 ./bin/agent-workspace-bridge doctor
 ./bin/agent-workspace-bridge sync
+./bin/agent-workspace-bridge sidebar
 ./bin/agent-workspace-bridge bump <project-name>
 ./bin/agent-workspace-bridge watch
 ```

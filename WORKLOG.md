@@ -5,6 +5,12 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-25] Sidebars follow the project index
+- Both sidebars are compared with `ai-context/01-projeler.md` on every pass; names, sections, missing, extra and duplicate chats are reported by `sidebar`.
+- Antigravity rebuilds its list from each chat's own file (`conversations/<id>.db`, metadata field 18), and from `antigravity-cli` for chats opened by the CLI. A section now changes in all of them, so it survives restarts; this removes the limit noted in the entry below.
+- Writes happen only while Antigravity is closed. Only empty chats and untouched openers are archived automatically.
+- Verification: 0 differences in Antigravity after two restarts.
+
 ### [2026-12-25] Rename projects everywhere from one list
 - `rename [--apply]` reads `ai-context/project-names.json` and renames project folders, Antigravity chats, Claude history folders and Markdown files. Old folder paths stay as links, so open chats keep working.
 - Every sync applies the Antigravity chat names again, because Antigravity writes its own copy back when it quits.
