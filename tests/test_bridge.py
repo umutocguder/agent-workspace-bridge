@@ -237,6 +237,22 @@ class TestWorkspaceBridge(unittest.TestCase):
         self.assertIn("--project", invocations[0]["argv"])
         self.assertIn("-p", invocations[0]["argv"])
 
+    def test_moved_project_does_not_open_a_second_chat(self):
+        annotations = self.fake_home / ".gemini" / "antigravity" / "annotations"
+        annotations.mkdir(parents=True)
+        (annotations / "a.pbtxt").write_text('title:"Moved-App"\narchived:true\n')
+        self.assertTrue(self.bridge.has_antigravity_chat("moved-app"))
+        self.assertFalse(self.bridge.has_antigravity_chat("moved"))
+
+        proj = self.config.workspace_root / "moved-app"
+        proj.mkdir()
+        agy_path = self.config.agy_binary
+        agy_path.parent.mkdir(parents=True, exist_ok=True)
+        agy_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        agy_path.chmod(0o755)
+        self.assertFalse(self.bridge.bootstrap_antigravity_project(proj))
+        self.assertTrue(self.bridge.bootstrap_antigravity_project(proj, force=True))
+
     def test_bootstrapped_chat_is_named_after_its_project(self):
         gemini = self.fake_home / ".gemini"
         for name in ("antigravity-cli", "antigravity"):
