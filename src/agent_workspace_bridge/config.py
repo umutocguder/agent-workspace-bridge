@@ -16,7 +16,6 @@ import json
 class BridgeConfig:
     """System and workspace paths for cross-AI project synchronization."""
     home: Path = field(default_factory=Path.home)
-    agy_default_model: str = "gemini-3.8-flash-low"
     agy_bootstrap_timeout_sec: int = 45
 
     @property

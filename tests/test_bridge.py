@@ -4,6 +4,7 @@
 
 import unittest
 import json
+import sqlite3
 import sys
 from pathlib import Path
 import tempfile
@@ -235,6 +236,24 @@ class TestWorkspaceBridge(unittest.TestCase):
         self.assertEqual(invocations[0]["cwd"], str(proj.resolve()))
         self.assertIn("--project", invocations[0]["argv"])
         self.assertIn("-p", invocations[0]["argv"])
+
+    def test_bootstrapped_chat_is_named_after_its_project(self):
+        gemini = self.fake_home / ".gemini"
+        for name in ("antigravity-cli", "antigravity"):
+            (gemini / name).mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(gemini / name / "conversation_summaries.db") as db:
+                db.execute("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, project_id TEXT, app_data_dir TEXT)")
+        with sqlite3.connect(gemini / "antigravity-cli" / "conversation_summaries.db") as db:
+            db.execute("ALTER TABLE conversation_summaries ADD COLUMN only_in_cli TEXT")
+            db.execute("INSERT INTO conversation_summaries VALUES ('a', '', \"confirming that the 'new-app' project workspace is ready.\", 'p', '', '')")
+            db.execute("INSERT INTO conversation_summaries VALUES ('b', 'Mine', 'hello', 'p', '', '')")
+        self.bridge.sync_cli_conversations_to_antigravity()
+        with sqlite3.connect(gemini / "antigravity" / "conversation_summaries.db") as db:
+            titles = dict(db.execute("SELECT conversation_id, title FROM conversation_summaries"))
+        self.assertEqual(titles, {"a": "new-app", "b": "Mine"})
+        annotations = gemini / "antigravity" / "annotations"
+        self.assertEqual((annotations / "a.pbtxt").read_text(), 'title:"new-app"\n')
+        self.assertFalse((annotations / "b.pbtxt").exists())
 
     def test_bootstrap_rejects_company_project(self):
         """Verify company projects never trigger automated Antigravity prompts (Rule 1)."""
