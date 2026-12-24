@@ -64,7 +64,7 @@ def cmd_doctor(config: BridgeConfig) -> int:
     print(f"  ✓ Claude App Sessions: {len(projects) - len(missing_claude_app)} / {len(projects)}")
     if missing_claude_app:
         print(f"    ↳ No Claude app session yet ({len(missing_claude_app)}): {missing_claude_app}")
-        print("      Ask Claude to sync them: one top-level session per project, 'mycodespaces' group.")
+        print("      Ask Claude to sync them: one top-level session per project, 'Job' group.")
 
     company_projects = bridge.discover_company_projects()
     if company_projects:

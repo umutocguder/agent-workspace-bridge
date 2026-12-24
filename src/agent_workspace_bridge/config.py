@@ -94,7 +94,7 @@ class BridgeConfig:
     @property
     def cv_workspace(self) -> Path:
         """Personal CV & resume project repository in Google Drive."""
-        return self.home / "Library" / "CloudStorage" / "GoogleDrive-umutocgdr@gmail.com" / "My Drive" / "MyResume"
+        return self.home / "Library" / "CloudStorage" / "GoogleDrive-umutocgdr@gmail.com" / "My Drive" / "02_Kariyer_CV_ve_Is_Hayati" / "01_CV_ve_Basvurular" / "MyResume_Otomasyon"
 
     def is_safe_project_path(self, path: Path) -> bool:
         """Ensure the path belongs strictly to personal workspaces and never company/context dirs (Rule 1)."""
