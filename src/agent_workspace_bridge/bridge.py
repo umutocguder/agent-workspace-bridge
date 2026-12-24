@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import List, Dict, Set, Any, Optional, Tuple
 
 from .config import BridgeConfig
+from .renamer import load_names, rename_chats
 
 BOOTSTRAP_PREVIEW = re.compile(r"confirming that the '([^']+)' project workspace is ready")
 
@@ -321,6 +322,9 @@ class WorkspaceBridge:
             if entry.name in category_dirs:
                 for child in entry.iterdir():
                     if child.is_dir() and not child.name.startswith(".") and child.name != "graphify-out":
+                        # A renamed project leaves a link at its old path; only the new folder counts.
+                        if child.is_symlink() and root.resolve() in child.resolve().parents:
+                            continue
                         if self.config.is_safe_project_path(child):
                             projects.append(child)
             elif self.config.is_safe_project_path(entry):
@@ -710,6 +714,11 @@ class WorkspaceBridge:
 
         if self.is_antigravity_category_mode():
             summary.antigravity_synced += self.ensure_antigravity_categories()
+
+        # Antigravity writes the old names back when it quits, so they are applied on every run
+        for n in load_names(self.config):
+            if n.get("from") and n.get("title"):
+                rename_chats(self.config, Path(n["from"]).name, n["title"])
 
         # Deduplicate existing Antigravity projects before reconciliation
         summary.duplicates_removed = self.deduplicate_antigravity_projects()

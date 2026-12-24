@@ -5,6 +5,12 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-25] Rename projects everywhere from one list
+- `rename [--apply]` reads `ai-context/project-names.json` and renames project folders, Antigravity chats, Claude history folders and Markdown files. Old folder paths stay as links, so open chats keep working.
+- Every sync applies the Antigravity chat names again, because Antigravity writes its own copy back when it quits.
+- Links, repository names, code identifiers, work log quotes and company folders are never rewritten.
+- Known limit: Antigravity moves a chat back to its original workspace on restart, so a section set only in its summary files does not last.
+
 ### [2026-12-24] Repair new-project promotion in Antigravity
 - The pinned Gemini model no longer exists, so every bootstrap prompt failed silently. The model is no longer pinned; `agy` uses the user's default, and failures go to stderr.
 - The CLI and IDE chat databases have different columns now; the sync copies only the shared ones and reports errors.
