@@ -5,6 +5,14 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-24] Doctor counts projects by Antigravity category
+- `doctor` showed 1/60 because it still looked for one Antigravity entry per project. In category mode a project now counts when its category entry exists.
+- Company discovery skips `__pycache__`.
+- Category keywords in `~/.gemini/config/antigravity_categories.json` aligned with `01-projeler.md` (11 projects resolved to the wrong category).
+- Verification: 23/23 tests, doctor 60/60 personal and 16/16 company.
+
+---
+
 ### [2026-11-10 11:35] Project Deduplication, Canonical Name Preservation & 1:1 Workspace Reconciliation
 - **Objective**: Consolidate duplicate/stale project definitions in Antigravity IDE (`~/.gemini/config/projects/`) and Claude Code so each project has exactly one clean, canonical 1:1 project representation with its most descriptive name, reassigning orphaned SQLite conversations and executing cross-AI synchronization.
 - **Architectural & Data Changes**:
