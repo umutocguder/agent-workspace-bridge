@@ -8,6 +8,8 @@ Core Workspace Bridge reconciler across Antigravity, Claude Code, Cursor, Codex,
 
 import os
 import json
+import re
+import sys
 import uuid
 import shutil
 import sqlite3
@@ -19,6 +21,8 @@ from pathlib import Path
 from typing import List, Dict, Set, Any, Optional, Tuple
 
 from .config import BridgeConfig
+
+BOOTSTRAP_PREVIEW = re.compile(r"confirming that the '([^']+)' project workspace is ready")
 
 
 @dataclass
@@ -413,8 +417,6 @@ class WorkspaceBridge:
             str(agy_bin),
             "--project",
             proj_id,
-            "--model",
-            self.config.agy_default_model,
             "--disable-slash-commands",
             "--print-timeout",
             f"{self.config.agy_bootstrap_timeout_sec}s",
@@ -441,6 +443,7 @@ class WorkspaceBridge:
                 self.save_bridge_state(state)
                 self.sync_cli_conversations_to_antigravity(proj_id)
                 return True
+            print(f"✗ agy failed for {project_path.name}: {result.stderr.strip()[:200]}", file=sys.stderr)
         except Exception:
             return False
 
@@ -466,6 +469,8 @@ class WorkspaceBridge:
             cli_conn.close()
 
             ide_conn = sqlite3.connect(str(ide_cs_path))
+            # The two databases are upgraded separately, so copy only the columns both have.
+            ide_cols = {c[1] for c in ide_conn.execute("PRAGMA table_info(conversation_summaries)")}
             for r in rows:
                 row = dict(r)
                 cid = row["conversation_id"]
@@ -489,7 +494,17 @@ class WorkspaceBridge:
                         pass
 
                 row["app_data_dir"] = "antigravity"
-                cols = list(row.keys())
+                bootstrapped = BOOTSTRAP_PREVIEW.search(row.get("preview") or "")
+                annotation = ide_cs_path.parent / "annotations" / f"{cid}.pbtxt"
+                if bootstrapped and not annotation.exists():
+                    # The IDE reads the chat name from here; projects are listed by their plain name.
+                    row["title"] = bootstrapped.group(1)
+                    ide_conn.execute(
+                        "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", (row["title"], cid)
+                    )
+                    annotation.parent.mkdir(parents=True, exist_ok=True)
+                    annotation.write_text(f"title:{json.dumps(row['title'])}\n", encoding="utf-8")
+                cols = [c for c in row if c in ide_cols]
                 placeholders = ", ".join(["?"] * len(cols))
                 col_names = ", ".join(cols)
                 ide_conn.execute(
@@ -500,8 +515,8 @@ class WorkspaceBridge:
 
             ide_conn.commit()
             ide_conn.close()
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"✗ Antigravity chat sync failed: {e}", file=sys.stderr)
 
         return synced_count
 

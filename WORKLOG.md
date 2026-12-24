@@ -5,6 +5,11 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-24] Repair new-project promotion in Antigravity
+- The pinned Gemini model no longer exists, so every bootstrap prompt failed silently. The model is no longer pinned; `agy` uses the user's default, and failures go to stderr.
+- The CLI and IDE chat databases have different columns now; the sync copies only the shared ones and reports errors.
+- A bootstrapped chat is named after its project through the IDE annotation file.
+
 ### [2026-12-24] Doctor counts projects by Antigravity category
 - `doctor` showed 1/60 because it still looked for one Antigravity entry per project. In category mode a project now counts when its category entry exists.
 - Company discovery skips `__pycache__`.
