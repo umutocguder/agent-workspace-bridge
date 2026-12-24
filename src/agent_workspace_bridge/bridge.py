@@ -196,6 +196,16 @@ class WorkspaceBridge:
         name_lower = project_path.name.lower()
         resolved = str(project_path.resolve())
         by_name = {c.get("name"): c.get("id") for c in cfg.get("categories", []) if isinstance(c, dict)}
+        dir_to_cat = {
+            "personal": "Personal",
+            "career-bots": "Career Bots",
+            "11hopem-saas": "11Hopem SaaS",
+            "11hopem-family": "11Hopem Family",
+            "11hopem-customers": "11Hopem Customers",
+        }
+        parent_cat = dir_to_cat.get(project_path.parent.name)
+        if parent_cat and by_name.get(parent_cat):
+            return by_name[parent_cat]
         if str(self.config.company_root.resolve()) in resolved:
             return by_name.get("Intetra")
         for rule in cfg.get("rules", []):
@@ -295,16 +305,28 @@ class WorkspaceBridge:
         return removed_count
 
     def discover_projects(self) -> List[Path]:
-        """Discover valid project directories inside personal workspace_root."""
+        """Discover valid project directories inside personal workspace_root (supports flat or categorized layout)."""
         projects = []
         root = self.config.workspace_root
         if not root.exists():
             return projects
 
+        cfg = self.config.load_antigravity_categories()
+        category_dirs = set(cfg.get("category_dirs", []))
+        skip_categories = {"archived", "reference"}
+
         for entry in root.iterdir():
-            if entry.is_dir() and not entry.name.startswith("."):
-                if self.config.is_safe_project_path(entry):
-                    projects.append(entry)
+            if not entry.is_dir() or entry.name.startswith("."):
+                continue
+            if entry.name in category_dirs:
+                if entry.name in skip_categories:
+                    continue
+                for child in entry.iterdir():
+                    if child.is_dir() and not child.name.startswith("."):
+                        if self.config.is_safe_project_path(child):
+                            projects.append(child)
+            elif self.config.is_safe_project_path(entry):
+                projects.append(entry)
 
         return sorted(projects, key=lambda p: p.name.lower())
 
