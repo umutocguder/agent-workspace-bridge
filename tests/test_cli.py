@@ -58,6 +58,30 @@ class TestCLI(unittest.TestCase):
         self.assertIn("['without-session']", output)
 
     @patch("sys.stdout", new_callable=io.StringIO)
+    def test_doctor_counts_projects_by_category(self, mock_stdout):
+        """In category mode a project is registered when its category entry exists."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = BridgeConfig(home=Path(tmp))
+            (config.workspace_root / "job-bot").mkdir(parents=True)
+            (config.workspace_root / "other").mkdir()
+            config.antigravity_projects_dir.mkdir(parents=True)
+            (config.antigravity_projects_dir / "cat-career.json").write_text(json.dumps({"id": "cat-career"}))
+            config.antigravity_categories_file.write_text(json.dumps({
+                "enabled": True,
+                "default_category": "Personal",
+                "categories": [{"id": "cat-career", "name": "Career Bots"}, {"id": "cat-personal", "name": "Personal"}],
+                "rules": [{"category": "Career Bots", "keywords": ["job"]}],
+            }))
+
+            with patch("agent_workspace_bridge.cli.BridgeConfig", return_value=config):
+                exit_code = main(["doctor"])
+
+        self.assertEqual(exit_code, 0)
+        output = mock_stdout.getvalue()
+        self.assertIn("Antigravity Registered: 1 / 2", output)
+        self.assertIn("['other']", output)
+
+    @patch("sys.stdout", new_callable=io.StringIO)
     def test_bump_command_promotes_personal_and_blocks_company(self, mock_stdout):
         """Verify bump command promotes personal project and rejects company directory."""
         with tempfile.TemporaryDirectory() as tmp:

@@ -38,8 +38,7 @@ def cmd_doctor(config: BridgeConfig) -> int:
     missing_claude_app = []
 
     for p in projects:
-        uri = f"file://{p.resolve()}"
-        is_in_ag = uri in registered_uris
+        is_in_ag = bridge.is_registered_in_antigravity(p, registered_uris)
         encoded_name = str(p.resolve()).replace("/", "-")
         claude_mem = (config.claude_projects_dir / encoded_name / "memory").exists()
 
@@ -74,8 +73,7 @@ def cmd_doctor(config: BridgeConfig) -> int:
         comp_missing_claude = []
 
         for cp in company_projects:
-            uri = f"file://{cp.resolve()}"
-            is_in_ag = uri in registered_uris
+            is_in_ag = bridge.is_registered_in_antigravity(cp, registered_uris)
             encoded_name = str(cp.resolve()).replace("/", "-")
             claude_mem = (config.claude_projects_dir / encoded_name / "memory").exists()
 

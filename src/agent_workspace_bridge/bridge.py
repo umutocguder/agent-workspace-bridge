@@ -204,6 +204,13 @@ class WorkspaceBridge:
         default_cat = cfg.get("default_category", "Kişisel")
         return by_name.get(default_cat)
 
+    def is_registered_in_antigravity(self, project_path: Path, registered_uris: Dict[str, Path]) -> bool:
+        """True when the project has its own entry or, in category mode, its category entry exists."""
+        if self.is_antigravity_category_mode():
+            category_id = self.resolve_antigravity_category_id(project_path)
+            return bool(category_id) and (self.config.antigravity_projects_dir / f"{category_id}.json").exists()
+        return f"file://{project_path.resolve()}" in registered_uris
+
     def deduplicate_antigravity_projects(self) -> int:
         """Detect and remove duplicate project configuration files pointing to the same folder."""
         proj_dir = self.config.antigravity_projects_dir
@@ -620,7 +627,7 @@ class WorkspaceBridge:
         for entry in root.iterdir():
             if (
                 entry.is_dir()
-                and not entry.name.startswith(".")
+                and not entry.name.startswith((".", "__"))
                 and "copy" not in entry.name.lower()
                 and entry.name not in excluded_names
             ):
