@@ -169,7 +169,7 @@ def main(argv=None) -> int:
     subparsers.add_parser("sync", help="Synchronize all projects across Antigravity, Claude, Cursor, and Cline")
 
     bump_parser = subparsers.add_parser("bump", help="Promote a personal project to the top of Antigravity sidebar")
-    bump_parser.add_argument("project", help="Project name under ~/mycodespaces or path")
+    bump_parser.add_argument("project", help="Project name under ~/Job or path")
 
     watch_parser = subparsers.add_parser("watch", help="Watch workspace directory and sync new projects instantly")
     watch_parser.add_argument("--interval", type=float, default=2.0, help="Polling interval in seconds")

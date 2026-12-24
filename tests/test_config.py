@@ -25,8 +25,9 @@ class TestBridgeConfig(unittest.TestCase):
 
     def test_paths_derivation(self):
         """Verify standard workspace paths."""
-        self.assertEqual(self.config.workspace_root, self.fake_home / "mycodespaces")
-        self.assertEqual(self.config.company_root, self.fake_home / "intetra")
+        self.assertEqual(self.config.workspace_root, self.fake_home / "Job")
+        self.assertEqual(self.config.company_root, self.fake_home / "Job" / "intetra")
+        self.assertEqual(self.config.ai_context_dir, self.fake_home / "Job" / "ai-context")
         self.assertEqual(self.config.antigravity_projects_dir, self.fake_home / ".gemini" / "config" / "projects")
         self.assertEqual(self.config.claude_projects_dir, self.fake_home / ".claude" / "projects")
         self.assertEqual(self.config.agy_binary, self.fake_home / ".local" / "bin" / "agy")
