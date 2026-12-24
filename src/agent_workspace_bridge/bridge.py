@@ -141,12 +141,76 @@ class WorkspaceBridge:
         except Exception:
             return None
 
+    def is_antigravity_category_mode(self) -> bool:
+        """Return True when consolidated Antigravity category mode is enabled."""
+        return bool(self.config.load_antigravity_categories())
+
+    def get_protected_antigravity_ids(self) -> Set[str]:
+        """Return project IDs that must never be deduplicated or removed."""
+        cfg = self.config.load_antigravity_categories()
+        ids: Set[str] = set()
+        for cat in cfg.get("categories", []):
+            if isinstance(cat, dict) and cat.get("id"):
+                ids.add(cat["id"])
+        return ids
+
+    def ensure_antigravity_categories(self) -> int:
+        """Ensure all canonical category project JSONs exist in Antigravity."""
+        cfg = self.config.load_antigravity_categories()
+        if not cfg:
+            return 0
+        proj_dir = self.config.antigravity_projects_dir
+        proj_dir.mkdir(parents=True, exist_ok=True)
+        created = 0
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        for cat in cfg.get("categories", []):
+            cid = cat.get("id")
+            name = cat.get("name")
+            folder_uri = cat.get("folder_uri")
+            if not cid or not name or not folder_uri:
+                continue
+            cfg_path = proj_dir / f"{cid}.json"
+            if not cfg_path.exists():
+                data = {
+                    "id": cid,
+                    "name": name,
+                    "projectResources": {"resources": [{"folderUri": folder_uri}]},
+                    "permissionGrants": {"v2Migrated": True},
+                    "settings": {},
+                    "isWorkspaceOnly": False,
+                    "updatedAt": now_iso,
+                }
+                cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+                created += 1
+        return created
+
+    def resolve_antigravity_category_id(self, project_path: Path) -> Optional[str]:
+        """Map a project folder to its consolidated Antigravity category project ID."""
+        cfg = self.config.load_antigravity_categories()
+        if not cfg:
+            return None
+        name_lower = project_path.name.lower()
+        resolved = str(project_path.resolve())
+        by_name = {c.get("name"): c.get("id") for c in cfg.get("categories", []) if isinstance(c, dict)}
+        if str(self.config.company_root.resolve()) in resolved:
+            return by_name.get("Intetra")
+        for rule in cfg.get("rules", []):
+            target = by_name.get(rule.get("category"))
+            if not target:
+                continue
+            for kw in rule.get("keywords", []):
+                if kw.lower() in name_lower:
+                    return target
+        default_cat = cfg.get("default_category", "Kişisel")
+        return by_name.get(default_cat)
+
     def deduplicate_antigravity_projects(self) -> int:
         """Detect and remove duplicate project configuration files pointing to the same folder."""
         proj_dir = self.config.antigravity_projects_dir
         if not proj_dir.exists():
             return 0
 
+        protected_ids = self.get_protected_antigravity_ids()
         state = self.load_bridge_state()
         bootstrapped_ids = {
             entry.get("project_id")
@@ -167,6 +231,8 @@ class WorkspaceBridge:
         for f in sorted(proj_dir.glob("*.json")):
             try:
                 data = json.loads(f.read_text(encoding="utf-8"))
+                if data.get("id") in protected_ids:
+                    continue
                 found_path = None
                 for raw_uri in self.extract_raw_uris(data):
                     found_path = self.normalize_uri_path(raw_uri)
@@ -233,6 +299,10 @@ class WorkspaceBridge:
 
     def sync_project_to_antigravity(self, project_path: Path, registered_uris: Dict[str, Path]) -> bool:
         """Register the project in Antigravity IDE if not already registered."""
+        if self.is_antigravity_category_mode():
+            self.ensure_antigravity_categories()
+            return False
+
         resolved_path = str(project_path.resolve())
         uri = f"file://{resolved_path}"
         if uri in registered_uris or resolved_path in registered_uris:
@@ -302,8 +372,12 @@ class WorkspaceBridge:
             return False
 
         uris = registered_uris if registered_uris is not None else self.get_registered_antigravity_uris()
-        self.sync_project_to_antigravity(project_path, uris)
-        proj_id = self.get_antigravity_project_id(project_path, uris)
+        if self.is_antigravity_category_mode():
+            self.ensure_antigravity_categories()
+            proj_id = self.resolve_antigravity_category_id(project_path)
+        else:
+            self.sync_project_to_antigravity(project_path, uris)
+            proj_id = self.get_antigravity_project_id(project_path, uris)
         if not proj_id:
             return False
 
@@ -412,7 +486,7 @@ class WorkspaceBridge:
                 placeholders = ", ".join(["?"] * len(cols))
                 col_names = ", ".join(cols)
                 ide_conn.execute(
-                    f"INSERT OR REPLACE INTO conversation_summaries ({col_names}) VALUES ({placeholders})",
+                    f"INSERT OR IGNORE INTO conversation_summaries ({col_names}) VALUES ({placeholders})",
                     [row[c] for c in cols],
                 )
                 synced_count += 1
@@ -567,9 +641,10 @@ class WorkspaceBridge:
         company_projects = self.discover_company_projects()
 
         for comp_path in company_projects:
-            # 1. Antigravity IDE registration
-            if self.sync_project_to_antigravity(comp_path, registered_uris):
-                synced_count += 1
+            # 1. Antigravity IDE registration (skipped in consolidated category mode)
+            if not self.is_antigravity_category_mode():
+                if self.sync_project_to_antigravity(comp_path, registered_uris):
+                    synced_count += 1
 
             # 2. Claude Code project memory directory pre-allocation
             encoded_name = str(comp_path.resolve()).replace("/", "-")
@@ -582,6 +657,9 @@ class WorkspaceBridge:
     def sync_all(self, sync_company: bool = True, bootstrap_new: bool = True) -> BridgeSummary:
         """Scan all projects and reconcile workspaces across all AI platforms."""
         summary = BridgeSummary()
+
+        if self.is_antigravity_category_mode():
+            summary.antigravity_synced += self.ensure_antigravity_categories()
 
         # Deduplicate existing Antigravity projects before reconciliation
         summary.duplicates_removed = self.deduplicate_antigravity_projects()

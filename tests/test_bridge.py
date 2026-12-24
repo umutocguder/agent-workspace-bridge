@@ -316,6 +316,50 @@ class TestWorkspaceBridge(unittest.TestCase):
         second_summary = self.bridge.sync_all()
         self.assertEqual(second_summary.antigravity_bootstrapped, 1)
 
+    def test_antigravity_category_mode_preserves_categories_and_skips_per_repo_projects(self):
+        """Verify consolidated category mode keeps shared-URI categories intact and stops per-repo AGY spam."""
+        cfg_file = self.config.antigravity_categories_file
+        cfg_file.parent.mkdir(parents=True, exist_ok=True)
+        ws_uri = f"file://{self.config.workspace_root.resolve()}"
+        cfg_file.write_text(json.dumps({
+            "enabled": True,
+            "default_category": "Kişisel",
+            "categories": [
+                {"id": "cat-personal", "name": "Kişisel", "folder_uri": f"file://{self.fake_home.resolve()}"},
+                {"id": "cat-saas", "name": "11Hopem Saas", "folder_uri": ws_uri},
+                {"id": "cat-customers", "name": "11Hopem Customers", "folder_uri": ws_uri},
+                {"id": "cat-career", "name": "Kariyer & İş Botları", "folder_uri": ws_uri},
+            ],
+            "rules": [
+                {"category": "Kariyer & İş Botları", "keywords": ["job", "cv", "linkedin"]},
+            ],
+        }), encoding="utf-8")
+
+        (self.config.workspace_root / "my-saas-app").mkdir()
+        (self.config.workspace_root / "new-job-bot").mkdir()
+        self.config.company_root.mkdir(parents=True, exist_ok=True)
+        (self.config.company_root / "corp-ios").mkdir()
+
+        summary = self.bridge.sync_all(bootstrap_new=False)
+        self.assertEqual(summary.duplicates_removed, 0)
+        self.assertEqual(summary.claude_synced, 2)
+        self.assertEqual(summary.cursor_synced, 2)
+        self.assertEqual(summary.cline_synced, 2)
+
+        # Only the 4 configured category JSONs should exist (no per-repo project files created!)
+        proj_files = sorted(f.name for f in self.config.antigravity_projects_dir.glob("*.json"))
+        self.assertEqual(proj_files, ["cat-career.json", "cat-customers.json", "cat-personal.json", "cat-saas.json"])
+
+        # Category routing check
+        self.assertEqual(
+            self.bridge.resolve_antigravity_category_id(self.config.workspace_root / "new-job-bot"),
+            "cat-career",
+        )
+        self.assertEqual(
+            self.bridge.resolve_antigravity_category_id(self.config.workspace_root / "my-saas-app"),
+            "cat-personal",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
