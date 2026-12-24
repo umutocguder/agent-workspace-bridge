@@ -313,16 +313,14 @@ class WorkspaceBridge:
 
         cfg = self.config.load_antigravity_categories()
         category_dirs = set(cfg.get("category_dirs", []))
-        skip_categories = {"archived", "reference"}
+        skip_categories = {"archived", "reference", "intetra", "ai-context", "graphify-out"}
 
         for entry in root.iterdir():
-            if not entry.is_dir() or entry.name.startswith("."):
+            if not entry.is_dir() or entry.name.startswith(".") or entry.name in skip_categories:
                 continue
             if entry.name in category_dirs:
-                if entry.name in skip_categories:
-                    continue
                 for child in entry.iterdir():
-                    if child.is_dir() and not child.name.startswith("."):
+                    if child.is_dir() and not child.name.startswith(".") and child.name != "graphify-out":
                         if self.config.is_safe_project_path(child):
                             projects.append(child)
             elif self.config.is_safe_project_path(entry):
@@ -545,7 +543,7 @@ class WorkspaceBridge:
     def sync_project_to_claude(self, project_path: Path) -> bool:
         """Create Claude Code workspace memory directory and ensure CLAUDE.md exists."""
         created = False
-        # Encode path using dashes: /Users/umut/mycodespaces/foo -> -Users-umut-mycodespaces-foo
+        # Encode path using dashes: /Users/umut/Job/personal/foo -> -Users-umut-Job-personal-foo
         encoded_name = str(project_path.resolve()).replace("/", "-")
         claude_mem_dir = self.config.claude_projects_dir / encoded_name / "memory"
 

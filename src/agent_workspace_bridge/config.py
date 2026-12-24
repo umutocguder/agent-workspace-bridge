@@ -39,7 +39,7 @@ class BridgeConfig:
     @property
     def workspace_root(self) -> Path:
         """Personal projects root directory."""
-        return self.home / "mycodespaces"
+        return self.home / "Job"
 
     @property
     def agy_binary(self) -> Path:
@@ -54,7 +54,7 @@ class BridgeConfig:
     @property
     def company_root(self) -> Path:
         """Company directory (strictly isolated from automated bridging)."""
-        return self.home / "intetra"
+        return self.home / "Job" / "intetra"
 
     @property
     def antigravity_projects_dir(self) -> Path:
@@ -79,7 +79,7 @@ class BridgeConfig:
     @property
     def ai_context_dir(self) -> Path:
         """Unified AI context master directory."""
-        return self.home / "ai-context"
+        return self.home / "Job" / "ai-context"
 
     @property
     def master_projects_index(self) -> Path:
@@ -97,16 +97,19 @@ class BridgeConfig:
         return self.home / "Library" / "CloudStorage" / "GoogleDrive-umutocgdr@gmail.com" / "My Drive" / "MyResume"
 
     def is_safe_project_path(self, path: Path) -> bool:
-        """Ensure the path belongs strictly to personal codespaces and never company dirs (Rule 1)."""
+        """Ensure the path belongs strictly to personal workspaces and never company/context dirs (Rule 1)."""
         resolved = Path(path).resolve()
         company_resolved = self.company_root.resolve()
         if company_resolved in resolved.parents or resolved == company_resolved:
             return False
+        ai_ctx_resolved = self.ai_context_dir.resolve()
+        if ai_ctx_resolved in resolved.parents or resolved == ai_ctx_resolved:
+            return False
         workspace_resolved = self.workspace_root.resolve()
         if workspace_resolved in resolved.parents or resolved == workspace_resolved:
             return True
-        # Personal symlinks anchored in workspace_root (e.g. is-basvurusu-cv -> MyResume)
-        if Path(path).parent.resolve() == workspace_resolved:
+        # Personal symlinks anchored in workspace_root or a category subdir (e.g. linkedin-easy-apply -> MyResume)
+        if Path(path).parent.resolve() == workspace_resolved or Path(path).parent.parent.resolve() == workspace_resolved:
             return True
         # Personal CV workspace directly
         if self.cv_workspace.exists() and (resolved == self.cv_workspace.resolve() or self.cv_workspace.resolve() in resolved.parents):

@@ -3,7 +3,7 @@
 # Licensed under 11Hopem Proprietary License.
 
 """
-Filesystem watcher monitoring ~/mycodespaces for newly opened or created projects.
+Filesystem watcher monitoring ~/Job for newly opened or created projects.
 """
 
 import time
