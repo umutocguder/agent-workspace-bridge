@@ -25,6 +25,67 @@ OUTSIDE = "Outside of Project"
 # Field 18 of a conversation's metadata: tag, length 36, project id.
 PROJECT_FIELD = re.compile(rb"(\x92\x01\x24)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
 OPENER = "Do not call any tools or read any files. Reply in Turkish"
+# Antigravity keeps chats started by its command line out of the sidebar.
+CLI_SOURCE, IDE_SOURCE = 17, 1
+
+
+def split_message(data: bytes) -> List[Tuple[int, bytes, bytes]]:
+    """Split a protobuf message into (field number, whole field, value); the value is empty for numbers."""
+    def varint(i: int) -> Tuple[int, int]:
+        value = shift = 0
+        while True:
+            byte = data[i]
+            value, shift, i = value | (byte & 127) << shift, shift + 7, i + 1
+            if byte < 128:
+                return value, i
+
+    parts, start = [], 0
+    while start < len(data):
+        key, i = varint(start)
+        value, kind = b"", key & 7
+        if kind == 0:
+            i = varint(i)[1]
+        elif kind == 2:
+            size, i = varint(i)
+            value, i = data[i:i + size], i + size
+        elif kind in (1, 5):
+            i += 8 if kind == 1 else 4
+        else:
+            raise ValueError(f"unexpected protobuf field type {kind}")
+        if i > len(data):
+            raise ValueError("cut protobuf message")
+        parts.append((key >> 3, data[start:i], value))
+        start = i
+    return parts
+
+
+def get_field(data: bytes, number: int) -> bytes:
+    return next((value for n, _, value in split_message(data) if n == number), b"")
+
+
+def put_field(data: bytes, number: int, value: Optional[bytes]) -> bytes:
+    """Set a text or message field, or drop it when value is None; other fields stay byte for byte."""
+    def varint(n: int) -> bytes:
+        out = b""
+        while n > 127:
+            out, n = out + bytes([n & 127 | 128]), n >> 7
+        return out + bytes([n])
+
+    new = b"" if value is None else varint(number << 3 | 2) + varint(len(value)) + value
+    parts = split_message(data)
+    if not any(n == number for n, _, _ in parts):
+        return data + new
+    return b"".join(new if n == number else whole for n, whole, _ in parts)
+
+
+def edit_summary(raw: bytes, title: Optional[str] = None, project: Optional[str] = None, show: bool = False) -> bytes:
+    """Change what the sidebar draws: the name (fields 1 and 15.1), the section (17.18), the CLI mark (20)."""
+    if title is not None:
+        raw = put_field(raw, 1, title.encode())
+        raw = put_field(raw, 15, put_field(get_field(raw, 15), 1, title.encode()))
+    if project is not None:
+        raw = put_field(raw, 17, put_field(get_field(raw, 17), 18, project.encode()))
+    return put_field(raw, 20, None) if show else raw
 
 
 @dataclass
@@ -34,6 +95,8 @@ class Chat:
     title: str
     section: str
     disposable: bool = False
+    shown: str = ""  # the name the app draws, when it can differ from the title
+    hidden: bool = False  # exists, but the app leaves it out of the sidebar
 
 
 @dataclass
@@ -43,13 +106,15 @@ class SidebarDiff:
     extra: List[Chat] = field(default_factory=list)
     misplaced: List[Tuple[Chat, str]] = field(default_factory=list)
     renamed: List[Tuple[Chat, str]] = field(default_factory=list)
+    hidden: List[Chat] = field(default_factory=list)
 
     def lines(self) -> List[str]:
         return (
             [f"missing: {n}" for n in self.missing]
             + [f"not in the index: {c.section} / {c.title or '(untitled)'}" for c in self.extra]
             + [f"wrong section: {c.title} is in {c.section}, belongs in {s}" for c, s in self.misplaced]
-            + [f"wrong name: {c.title} should be {n}" for c, n in self.renamed]
+            + [f"wrong name: {c.shown or c.title} should be {n}" for c, n in self.renamed]
+            + [f"not shown: {c.section} / {c.title}" for c in self.hidden]
         )
 
 
@@ -84,8 +149,10 @@ def compare(wanted: Dict[str, str], chats: List[Chat]) -> SidebarDiff:
         seen.add(name)
         if chat.section != wanted[name]:
             diff.misplaced.append((chat, wanted[name]))
-        if chat.title != name:
+        if (chat.shown or chat.title) != name:
             diff.renamed.append((chat, name))
+        if chat.hidden:
+            diff.hidden.append(chat)
     diff.missing = [f"{wanted[n]} / {n}" for n in wanted if n not in seen]
     return diff
 
@@ -111,21 +178,24 @@ class Sidebar:
         db = self.ide / "conversation_summaries.db"
         if not db.exists():
             return []
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        # Not read-only: once Antigravity has quit, SQLite must recreate its -shm file to open this database.
+        conn = sqlite3.connect(str(db))
         rows = conn.execute(
-            "SELECT conversation_id, title, preview, step_count, project_id FROM conversation_summaries"
+            "SELECT conversation_id, title, preview, step_count, project_id, source, raw_summary FROM conversation_summaries"
             " WHERE parent_conversation_id = ''"
         ).fetchall()
         conn.close()
         chats = []
-        for cid, title, preview, steps, project in rows:
+        for cid, title, preview, steps, project, source, raw in rows:
             note = self._annotation(cid)
             if re.search(r"archived:\s*true", note):
                 continue
             named = re.search(r'title:\s*("(?:[^"\\]|\\.)*")', note)
             section = self.sections.get(project, OUTSIDE)
             disposable = steps == 0 or (steps <= 3 and (preview or "").startswith(OPENER))
-            chats.append(Chat(cid, json.loads(named.group(1)) if named else title, section, disposable))
+            shown = get_field(get_field(raw or b"", 15), 1) or get_field(raw or b"", 1)
+            chats.append(Chat(cid, json.loads(named.group(1)) if named else title, section, disposable,
+                              shown.decode(), source == "CORTEX_TRAJECTORY_SOURCE_CLI"))
         return chats
 
     def claude_chats(self) -> List[Chat]:
@@ -161,13 +231,15 @@ class Sidebar:
             changes.setdefault(chat.chat_id, {})["section"] = section
         for chat, name in diff.renamed:
             changes.setdefault(chat.chat_id, {})["title"] = name
+        for chat in diff.hidden:
+            changes.setdefault(chat.chat_id, {})["show"] = True
         for chat in diff.extra:
             if chat.disposable:
                 changes[chat.chat_id] = {"archive": True}
         return changes
 
     def apply_to_antigravity(self, changes: Dict[str, Dict[str, Any]]) -> int:
-        """Apply {chat id: {title, section, archive}}. Antigravity rewrites its files on quit, so it must be closed."""
+        """Apply {chat id: {title, section, show, archive}}. Antigravity rewrites its files on quit, so it must be closed."""
         if not changes:
             return 0
         if self.antigravity_running():
@@ -187,34 +259,35 @@ class Sidebar:
             notes = {cid: self._annotation(cid) for cid in changes}
             (backup / "annotations.json").write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
 
-            moves: Dict[str, str] = {}
-            for cid, change in changes.items():
-                if "section" in change:
-                    new = ids[change["section"]]
-                    old, raw = conn.execute(
-                        "SELECT project_id, raw_summary FROM conversation_summaries WHERE conversation_id = ?", (cid,)
-                    ).fetchone()
-                    moved = (raw or b"").replace(old.encode(), new.encode())
-                    if raw and blob:
-                        if blob.count(raw) != 1:
-                            raise RuntimeError(f"unexpected Antigravity record for {cid}; nothing was changed")
-                        blob = blob.replace(raw, moved)
-                    moves[cid] = new
-                    conn.execute(
-                        "UPDATE conversation_summaries SET project_id = ?, raw_summary = ? WHERE conversation_id = ?",
-                        (new, moved or raw, cid),
-                    )
-                if "title" in change:
-                    conn.execute(
-                        "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", (change["title"], cid)
-                    )
+            edits = {
+                cid: {"title": c.get("title"), "project": ids.get(c.get("section", "")), "show": c.get("show", False)}
+                for cid, c in changes.items()
+            }
+            for cid, edit in edits.items():
+                raw = conn.execute(
+                    "SELECT raw_summary FROM conversation_summaries WHERE conversation_id = ?", (cid,)
+                ).fetchone()[0]
+                conn.execute(
+                    "UPDATE conversation_summaries SET raw_summary = ?, title = coalesce(?, title),"
+                    " project_id = coalesce(?, project_id), source = CASE WHEN ? THEN '' ELSE source END"
+                    " WHERE conversation_id = ?",
+                    (edit_summary(raw, **edit) if raw else raw, edit["title"], edit["project"], edit["show"], cid),
+                )
+            # Each entry of the list: field 1 holds {1: chat id, 2: summary}.
+            entries = []
+            for number, whole, entry in split_message(blob):
+                cid = get_field(entry, 1).decode() if number == 1 else ""
+                if cid in edits:
+                    entry = put_field(entry, 2, edit_summary(get_field(entry, 2), **edits[cid]))
+                    whole = put_field(b"", 1, entry)
+                entries.append(whole)
             conn.commit()
         finally:
             conn.close()
         if blob:
-            hub.write_bytes(blob)
-        old_projects = {cid: self._move_conversation(cid, new) for cid, new in moves.items()}
-        (backup / "projects.json").write_text(json.dumps(old_projects), encoding="utf-8")
+            hub.write_bytes(b"".join(entries))
+        old = {cid: self._edit_conversation(cid, e["project"], e["show"]) for cid, e in edits.items()}
+        (backup / "projects.json").write_text(json.dumps(old), encoding="utf-8")
 
         for cid, change in changes.items():
             note = notes[cid]
@@ -245,21 +318,25 @@ class Sidebar:
             "Claude": compare(rows, self.claude_chats()).lines(),
         }
 
-    def _move_conversation(self, cid: str, project: str) -> Dict[str, str]:
-        """Set the project in the chat's own files: Antigravity rebuilds its list from them. Returns the old ids."""
-        old = {}
+    def _edit_conversation(self, cid: str, project: Optional[str], show: bool) -> Dict[str, str]:
+        """Change the chat's own files: Antigravity rebuilds its list from them. Returns the old project ids."""
+        old: Dict[str, str] = {}
+        if not (project or show):
+            return old
         for store in (self.ide, self.ide.parent / "antigravity-cli"):
             path = store / "conversations" / f"{cid}.db"
             if not path.exists():
                 continue
             conn = sqlite3.connect(str(path))
             row = conn.execute("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").fetchone()
-            found = PROJECT_FIELD.search(row[0]) if row and row[0] else None
+            found = PROJECT_FIELD.search(row[0]) if project and row and row[0] else None
             if found:
                 old[store.name] = found.group(2).decode()
                 data = row[0][:found.start(2)] + project.encode() + row[0][found.end(2):]
                 conn.execute("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'", (data,))
-                conn.commit()
+            if show:
+                conn.execute("UPDATE trajectory_meta SET source = ? WHERE source = ?", (IDE_SOURCE, CLI_SOURCE))
+            conn.commit()
             conn.close()
         return old
 
