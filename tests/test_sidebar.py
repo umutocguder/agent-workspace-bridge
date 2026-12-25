@@ -2,6 +2,7 @@
 # Copyright (c) 2026 11Hopem. All rights reserved.
 # Licensed under 11Hopem Proprietary License.
 
+import gc
 import json
 import sqlite3
 import sys
@@ -74,6 +75,7 @@ class TestSidebar(unittest.TestCase):
         before = self.sidebar.differences()["Antigravity"]
         self.assertIn("not shown: Personal / app-one", before)
         self.assertTrue(any(line.startswith("wrong name: old-name-") for line in before))
+        gc.collect()  # "with sqlite3.connect" does not close; removing the files below needs every handle closed
         for left in self.ide.glob("conversation_summaries.db-*"):  # Antigravity removes these when it quits
             left.unlink()
         self.assertEqual(self.sidebar.reconcile()["Antigravity"], ["missing: Personal / General"])
