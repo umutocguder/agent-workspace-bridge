@@ -7,15 +7,16 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ### [2026-12-25] Compare the names Antigravity really draws
 - Antigravity draws names from its summary records (`raw_summary`, `agyhub_summaries_proto.pb`, fields 1 and 15.1), not from the annotation file. The check read the annotation, so it reported 0 differences while 22 names were wrong. It now reads and changes the summary.
-- Chats started by the CLI (source 17) are left out of the sidebar. They are reported as `not shown` and marked as IDE chats.
+- Archiving had the same flaw: only field 15.4 of the summary counts. Chats archived in the note file alone are now reported and archived for real.
+- Antigravity hides a chat when its file is in the `antigravity-cli` folder, or when its metadata has field 25 = 2 or 12.11 = 1. The marks are removed and the CLI copy moves to the backup folder; the longer of the two copies stays in the app.
 - The closed-app fix failed with "unable to open database file": a WAL database without its `-shm` file cannot be opened read-only. It is opened normally now.
-- Verification: 22 changes applied to a copy of the real data, other records unchanged. Not yet seen on screen: it applies the next time Antigravity is closed.
+- Verification: read on screen after a restart, 69 of 69 chats with the right name and section.
 
 ### [2026-12-25] Sidebars follow the project index
 - Both sidebars are compared with `ai-context/01-projeler.md` on every pass; names, sections, missing, extra and duplicate chats are reported by `sidebar`.
 - Antigravity rebuilds its list from each chat's own file (`conversations/<id>.db`, metadata field 18), and from `antigravity-cli` for chats opened by the CLI. A section now changes in all of them, so it survives restarts; this removes the limit noted in the entry below.
 - Writes happen only while Antigravity is closed. Only empty chats and untouched openers are archived automatically.
-- Verification: 0 differences in Antigravity after two restarts.
+- Verification: 0 differences in Antigravity after two restarts (wrong, see the entry above: the check read the wrong file).
 
 ### [2026-12-25] Rename projects everywhere from one list
 - `rename [--apply]` reads `ai-context/project-names.json` and renames project folders, Antigravity chats, Claude history folders and Markdown files. Old folder paths stay as links, so open chats keep working.
