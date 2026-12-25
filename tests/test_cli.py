@@ -105,6 +105,50 @@ class TestCLI(unittest.TestCase):
         self.assertIn("promoted to the top of Antigravity", mock_stdout.getvalue())
         self.assertIn("Rejected by Rule 1", mock_stdout.getvalue())
 
+    @patch("sys.stdout", new_callable=io.StringIO)
+    def test_validate_command(self, mock_stdout):
+        """Verify validate command checks OKF v0.2 bundle conformance."""
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "hafiza"
+            bundle.mkdir()
+            (bundle / "concept.md").write_text("---\ntype: Concept\ntitle: T\ndescription: D\n---\nBody")
+
+            exit_code = main(["validate", str(bundle)])
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("fully conformant", mock_stdout.getvalue())
+
+    @patch("sys.stdout", new_callable=io.StringIO)
+    def test_recall_fix_stats_commands(self, mock_stdout):
+        """Verify recall, fix, and stats dispatch through DejaBridge."""
+        ok_resp = {"success": True, "exit_code": 0, "stdout": "matched-result", "stderr": ""}
+        with (
+            patch("agent_workspace_bridge.cli.DejaBridge.recall", return_value=ok_resp),
+            patch("agent_workspace_bridge.cli.DejaBridge.fix", return_value=ok_resp),
+            patch("agent_workspace_bridge.cli.DejaBridge.stats", return_value=ok_resp),
+        ):
+            self.assertEqual(main(["recall", "test-query"]), 0)
+            self.assertEqual(main(["fix", "TypeError"]), 0)
+            self.assertEqual(main(["stats"]), 0)
+
+        self.assertEqual(mock_stdout.getvalue().count("matched-result"), 3)
+
+    @patch("sys.stdout", new_callable=io.StringIO)
+    def test_sync_runs_workspace_and_memory_together(self, mock_stdout):
+        """Verify sync triggers both WorkspaceBridge and MemorySynchronizer."""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = BridgeConfig(home=Path(tmp))
+            with (
+                patch("agent_workspace_bridge.cli.BridgeConfig", return_value=config),
+                patch("agent_workspace_bridge.memory.DejaBridge.warmup", return_value={"success": True, "exit_code": 0, "stdout": "", "stderr": ""}),
+            ):
+                exit_code = main(["sync"])
+
+        self.assertEqual(exit_code, 0)
+        output = mock_stdout.getvalue()
+        self.assertIn("Memory skills synchronized:", output)
+        self.assertIn("Deja-vu index warmed: True", output)
+
 
 if __name__ == "__main__":
     unittest.main()

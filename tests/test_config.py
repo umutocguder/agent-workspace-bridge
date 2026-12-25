@@ -32,6 +32,11 @@ class TestBridgeConfig(unittest.TestCase):
         self.assertEqual(self.config.claude_projects_dir, self.fake_home / ".claude" / "projects")
         self.assertEqual(self.config.agy_binary, self.fake_home / ".local" / "bin" / "agy")
         self.assertEqual(self.config.bridge_state_file, self.fake_home / ".cache" / "agent_workspace_bridge_state.json")
+        self.assertEqual(self.config.okf_bundle, self.fake_home / "Job" / "ai-context" / "hafiza")
+        self.assertEqual(self.config.deja_db, self.fake_home / ".cache" / "deja" / "index.db")
+        self.assertEqual(self.config.claude_skills_dir, self.fake_home / ".claude" / "skills")
+        self.assertEqual(self.config.codex_skills_dir, self.fake_home / ".codex" / "skills")
+        self.assertEqual(self.config.shared_skills_dir, self.fake_home / ".agents" / "skills")
 
     def test_isolation_boundary_enforcement(self):
         """Verify company projects in intetra/ are strictly rejected (Rule 1)."""

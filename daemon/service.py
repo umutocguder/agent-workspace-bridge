@@ -18,6 +18,7 @@ if str(src_dir) not in sys.path:
 
 from agent_workspace_bridge.config import BridgeConfig
 from agent_workspace_bridge.bridge import WorkspaceBridge
+from agent_workspace_bridge.memory import MemorySynchronizer
 from agent_workspace_bridge.sidebar import Sidebar
 
 logging.basicConfig(
@@ -45,20 +46,28 @@ def report_sidebars(config: BridgeConfig, bridge: WorkspaceBridge) -> None:
 
 
 def run_single_pass() -> int:
-    """Run one pass of multi-AI project workspace synchronization."""
-    logging.info("Agent Workspace Bridge Daemon: checking for project reconciliation...")
+    """Run one pass of multi-AI project workspace and memory synchronization."""
+    logging.info("Agent Workspace Bridge Daemon: checking for project & memory reconciliation...")
     config = BridgeConfig()
     bridge = WorkspaceBridge(config)
     summary = bridge.sync_all()
 
     logging.info(
-        f"Reconciliation pass completed: scanned={summary.total_projects}, "
+        f"Workspace pass completed: scanned={summary.total_projects}, "
         f"antigravity_synced={summary.antigravity_synced}, "
         f"antigravity_bootstrapped={summary.antigravity_bootstrapped}, "
         f"claude_synced={summary.claude_synced}, "
         f"cursor_synced={summary.cursor_synced}, "
         f"cline_synced={summary.cline_synced}"
     )
+
+    memory_report = MemorySynchronizer(config).run_full_sync()
+    logging.info(
+        f"Memory pass completed: skills_synced={memory_report.skills_synced}, "
+        f"claude_notes={memory_report.claude_memories_synced}, "
+        f"deja_indexed={memory_report.deja_indexed}"
+    )
+    summary.errors.extend(memory_report.errors)
 
     try:
         report_sidebars(config, bridge)
