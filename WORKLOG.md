@@ -5,6 +5,12 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-25] Compare the names Antigravity really draws
+- Antigravity draws names from its summary records (`raw_summary`, `agyhub_summaries_proto.pb`, fields 1 and 15.1), not from the annotation file. The check read the annotation, so it reported 0 differences while 22 names were wrong. It now reads and changes the summary.
+- Chats started by the CLI (source 17) are left out of the sidebar. They are reported as `not shown` and marked as IDE chats.
+- The closed-app fix failed with "unable to open database file": a WAL database without its `-shm` file cannot be opened read-only. It is opened normally now.
+- Verification: 22 changes applied to a copy of the real data, other records unchanged. Not yet seen on screen: it applies the next time Antigravity is closed.
+
 ### [2026-12-25] Sidebars follow the project index
 - Both sidebars are compared with `ai-context/01-projeler.md` on every pass; names, sections, missing, extra and duplicate chats are reported by `sidebar`.
 - Antigravity rebuilds its list from each chat's own file (`conversations/<id>.db`, metadata field 18), and from `antigravity-cli` for chats opened by the CLI. A section now changes in all of them, so it survives restarts; this removes the limit noted in the entry below.

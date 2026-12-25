@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from agent_workspace_bridge.config import BridgeConfig
-from agent_workspace_bridge.sidebar import OPENER, Chat, Sidebar, compare, parse_index
+from agent_workspace_bridge.sidebar import OPENER, Chat, Sidebar, compare, edit_summary, get_field, parse_index, put_field
 
 PERSONAL, FAMILY = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
 INDEX = """
@@ -43,22 +43,47 @@ class TestSidebar(unittest.TestCase):
         self.ide = self.config.home / ".gemini" / "antigravity"
         (self.ide / "annotations").mkdir(parents=True)
         with sqlite3.connect(self.ide / "conversation_summaries.db") as db:
+            db.execute("PRAGMA journal_mode=WAL")  # as Antigravity's own file
             db.execute("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT,"
-                       " step_count INT, project_id TEXT, parent_conversation_id TEXT, raw_summary BLOB)")
+                       " step_count INT, project_id TEXT, parent_conversation_id TEXT, source TEXT, raw_summary BLOB)")
         self.sidebar = Sidebar(self.config)
         self.sidebar.antigravity_running = lambda: False
 
     def tearDown(self):
         self.temp.cleanup()
 
-    def add(self, cid, title, project, steps=50, preview="hi"):
-        raw = f"<{cid} {title} {project}>".encode()
+    def add(self, cid, title, project, steps=50, preview="hi", shown=None, cli=False):
+        raw = b"\x10\x05" + edit_summary(b"", shown or title, project) + (b"\xa0\x01\x11" if cli else b"")
+        source = "CORTEX_TRAJECTORY_SOURCE_CLI" if cli else ""
         with sqlite3.connect(self.ide / "conversation_summaries.db") as db:
-            db.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,'',?)",
-                       (cid, title, preview, steps, project, raw))
+            db.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,'',?,?)",
+                       (cid, title, preview, steps, project, source, raw))
         with open(self.ide / "agyhub_summaries_proto.pb", "ab") as hub:
-            hub.write(raw)
+            hub.write(put_field(b"", 1, put_field(put_field(b"", 1, cid.encode()), 2, raw)) + b"\x12\x02\x10\x07")
         (self.ide / "annotations" / f"{cid}.pbtxt").write_text(f'title:"{title}"\nlast_user_view_time:{{seconds:1}}\n')
+
+    def test_the_name_the_app_draws_counts_and_command_line_chats_become_visible(self):
+        self.add("c1", "app-one", PERSONAL, shown="old-name-" + "x" * 200, cli=True)
+        self.add("c2", "app-two", FAMILY)
+        conversations = self.ide / "conversations"
+        conversations.mkdir()
+        with sqlite3.connect(conversations / "c1.db") as db:
+            db.execute("CREATE TABLE trajectory_metadata_blob (id TEXT, data BLOB)")
+            db.execute("CREATE TABLE trajectory_meta (source INT)")
+            db.execute("INSERT INTO trajectory_meta VALUES (17)")
+        before = self.sidebar.differences()["Antigravity"]
+        self.assertIn("not shown: Personal / app-one", before)
+        self.assertTrue(any(line.startswith("wrong name: old-name-") for line in before))
+        for left in self.ide.glob("conversation_summaries.db-*"):  # Antigravity removes these when it quits
+            left.unlink()
+        self.assertEqual(self.sidebar.reconcile()["Antigravity"], ["missing: Personal / General"])
+        wanted = b"\x10\x05" + edit_summary(b"", "app-one", PERSONAL)
+        hub = (self.ide / "agyhub_summaries_proto.pb").read_bytes()
+        entry = get_field(hub, 1)
+        self.assertEqual(get_field(entry, 2), wanted)
+        self.assertEqual(hub.count(b"\x12\x02\x10\x07"), 2)
+        with sqlite3.connect(conversations / "c1.db") as db:
+            self.assertEqual(db.execute("SELECT source FROM trajectory_meta").fetchone()[0], 1)
 
     def test_a_move_reaches_the_chat_files_antigravity_rebuilds_its_list_from(self):
         self.add("c1", "app-one", "33333333-3333-3333-3333-333333333333")
@@ -94,7 +119,7 @@ class TestSidebar(unittest.TestCase):
         self.assertEqual(left, ["missing: Personal / General", "not in the index: Personal / my own talk"])
         note = (self.ide / "annotations" / "c1.pbtxt").read_text()
         self.assertEqual(note, 'title:"app-one"\nlast_user_view_time:{seconds:1}\n')
-        self.assertIn(f"<c1 App-One {PERSONAL}>".encode(), (self.ide / "agyhub_summaries_proto.pb").read_bytes())
+        self.assertIn(edit_summary(b"", "app-one", PERSONAL), (self.ide / "agyhub_summaries_proto.pb").read_bytes())
         self.assertIn("archived:true", (self.ide / "annotations" / "c2.pbtxt").read_text())
         self.assertNotIn("archived", (self.ide / "annotations" / "c4.pbtxt").read_text())
 
