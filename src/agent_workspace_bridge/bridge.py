@@ -407,7 +407,14 @@ class WorkspaceBridge:
         state = self.load_bridge_state()
         bootstrapped_map = state.setdefault("bootstrapped_projects", {})
 
-        if not force and (resolved_path in bootstrapped_map or self.has_antigravity_chat(project_path.name)):
+        # A renamed or moved folder keeps its inode, so it is not taken for a new project.
+        inode = project_path.stat().st_ino
+        known = next((p for p, e in bootstrapped_map.items() if p == resolved_path or e.get("inode") == inode), None)
+        if known and (known != resolved_path or bootstrapped_map[known].get("inode") != inode):
+            bootstrapped_map[resolved_path] = {**bootstrapped_map.pop(known), "inode": inode}
+            self.save_bridge_state(state)
+
+        if not force and (known or self.has_antigravity_chat(project_path.name)):
             return False
 
         agy_bin = self.config.agy_binary
@@ -470,6 +477,7 @@ class WorkspaceBridge:
                     "project_id": proj_id,
                     "project_name": project_path.name,
                     "bootstrapped_at": now_iso,
+                    "inode": inode,
                 }
                 state["initialized"] = True
                 self.save_bridge_state(state)

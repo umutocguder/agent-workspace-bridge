@@ -151,6 +151,26 @@ class TestSidebar(unittest.TestCase):
         self.assertIn("archived:true", (self.ide / "annotations" / "c2.pbtxt").read_text())
         self.assertNotIn("archived", (self.ide / "annotations" / "c4.pbtxt").read_text())
 
+    def test_a_new_name_in_the_index_reaches_the_chat_with_the_old_name(self):
+        row = "| **{}** | x | `repo` | Public | n |"
+        index = self.config.master_projects_index
+        index.write_text(INDEX.replace("| **app-one** | x |", row.format("app-one")))
+        self.add("c1", "app-one", PERSONAL)
+        self.sidebar.reconcile()
+        index.write_text(index.read_text().replace("app-one", "11App"))
+        self.assertIn("wrong name: app-one should be 11App", self.sidebar.differences()["Antigravity"])
+        self.assertEqual(self.sidebar.reconcile()["Antigravity"], ["missing: Family / app-two", "missing: Personal / General"])
+        self.assertEqual([c.shown for c in self.sidebar.antigravity_chats()], ["11App"])
+
+    def test_only_the_bridges_own_message_makes_a_longer_chat_disposable(self):
+        (self.ide / "conversations").mkdir()
+        for cid, user_messages in (("own", 1), ("used", 2)):
+            self.add(cid, cid, PERSONAL, steps=4, preview=OPENER)
+            with sqlite3.connect(self.ide / "conversations" / f"{cid}.db") as db:
+                db.execute("CREATE TABLE steps (step_type INT)")
+                db.executemany("INSERT INTO steps VALUES (?)", [(14,)] * user_messages + [(15,)])
+        self.assertEqual({c.chat_id: c.disposable for c in self.sidebar.antigravity_chats()}, {"own": True, "used": False})
+
     def test_nothing_is_written_while_antigravity_is_open(self):
         self.add("c1", "app-one", FAMILY)
         self.sidebar.antigravity_running = lambda: True

@@ -5,6 +5,12 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-25] Follow a project when its name changes
+- A new name in the index left the old chat behind: it was reported as "not in the index" and the new name as "missing". The bridge now remembers every name a repository's row has had (`~/.cache/agent_workspace_bridge_names.json`) and renames the old chat.
+- A renamed folder was taken for a new project and got a second, empty Antigravity chat. Folders are now recognised by inode.
+- A chat counts as empty when its only user message is the bridge's own opener, whatever its step count.
+- The LaunchAgent also watches the project index, so a change there starts a pass at once. Antigravity is still written only while it is closed, and Claude is only reported.
+
 ### [2026-12-25] Merge cross-agent-memory into agent-workspace-bridge
 - Consolidated `cross-agent-memory` (`MemorySynchronizer`, `DejaBridge`, OKF v0.2 `validator`) directly into `agent_workspace_bridge` so workspace and memory synchronization run together under a single CLI and LaunchAgent daemon.
 - Added strict Rule 1 company isolation (`intetra` folder exclusion) to `sync_claude_memories()`.
