@@ -14,6 +14,7 @@ Whenever a new project is created or opened in **Antigravity IDE, Claude Code, C
 4. **Rule 4 Blueprint Protection:** Ensures every project maintains all 6 required blueprint files.
 5. **Continuous File Watcher:** Background daemon watching `~/Job/` for sub-second synchronization.
 6. **Sidebars (`sidebar.py`):** `ai-context/01-projeler.md` (and the local company note) is the only source for chat names and sections. Antigravity is written only while closed, with a backup in `~/.cache/agent_workspace_bridge_backup/`; Claude is only compared and reported. Chats that hold user messages are never archived automatically.
+7. **Unified Memory Hub (`memory.py`, `deja_bridge.py`, `validator.py`):** Merged from `cross-agent-memory`. Runs in the same `sync`, `watch`, and daemon pass to synchronize core memory skills (`~/.agents/skills/` → Claude & Codex), collect personal Claude project notes into `~/Job/ai-context/bilgi-bankasi/` (strictly excluding `intetra`), warm the `deja` index, and validate OKF v0.2 bundles (`validate`, `recall`, `fix`, `stats`).
 
 ---
 
@@ -30,9 +31,13 @@ agent-workspace-bridge/
 │       ├── __init__.py
 │       ├── config.py                   # Paths and strict isolation rules
 │       ├── bridge.py                   # Multi-agent workspace reconciler
+│       ├── memory.py                   # Cross-agent memory & skills synchronizer
+│       ├── deja_bridge.py              # Subprocess bridge to deja CLI
+│       ├── validator.py                # Deterministic OKF v0.2 bundle validator
 │       ├── sidebar.py                  # Sidebars equal to the project index
+│       ├── renamer.py                  # Project name synchronizer
 │       ├── watcher.py                  # Live directory watcher
-│       └── cli.py                      # CLI entry point (doctor, sync, watch)
+│       └── cli.py                      # CLI entry point (doctor, sync, watch, validate, recall, fix, stats)
 ├── tests/
 │   ├── test_config.py
 │   ├── test_bridge.py
@@ -63,6 +68,10 @@ python3 -m unittest discover -s tests -v
 ./bin/agent-workspace-bridge sidebar
 ./bin/agent-workspace-bridge bump <project-name>
 ./bin/agent-workspace-bridge watch
+./bin/agent-workspace-bridge validate
+./bin/agent-workspace-bridge recall "<query>"
+./bin/agent-workspace-bridge fix "<error>"
+./bin/agent-workspace-bridge stats
 ```
 
 ---

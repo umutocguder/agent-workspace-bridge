@@ -13,6 +13,9 @@ from pathlib import Path
 
 from .config import BridgeConfig
 from .bridge import WorkspaceBridge
+from .memory import MemorySynchronizer, detect_installed_agents
+from .deja_bridge import DejaBridge
+from .validator import validate_bundle
 from .sidebar import Sidebar
 from .renamer import rename_all
 from .watcher import WorkspaceWatcher
@@ -91,15 +94,34 @@ def cmd_doctor(config: BridgeConfig) -> int:
         if comp_missing_claude:
             print(f"    ↳ Pending Claude memory workspace: {comp_missing_claude}")
 
+    print("\n[MEMORY & KNOWLEDGE HUB]")
+    agents = detect_installed_agents(config)
+    installed_names = [name for name, st in agents.items() if st["installed"]]
+    print(f"  ✓ Detected AI Agents ({len(installed_names)}/{len(agents)}): {', '.join(installed_names) or 'none'}")
+
+    deja = DejaBridge(config.deja_binary)
+    print(f"  ✓ Deja-vu CLI: {'Available' if deja.is_available else 'Missing'} ({deja.binary})")
+    print(f"  ✓ Deja-vu Index DB: {config.deja_db.exists()} ({config.deja_db})")
+
+    okf_exists = config.okf_bundle.exists()
+    print(f"  ✓ OKF v0.2 Bundle: {okf_exists} ({config.okf_bundle})")
+    if okf_exists:
+        res = validate_bundle(config.okf_bundle)
+        status_str = "CONFORMANT" if res.is_conformant else "NON-CONFORMANT"
+        print(f"    ↳ Validation: {status_str} ({res.concepts_count} concepts, {res.error_count} errors, {res.warn_count} warnings)")
+
     print("\n" + "=" * 65)
     return 0
 
 
 def cmd_sync(config: BridgeConfig) -> int:
-    """Synchronize all projects across all AI tools."""
-    print("Starting autonomous multi-AI workspace synchronization...")
+    """Synchronize all projects, skills, memory notes, and deja index across all AI tools."""
+    print("Starting autonomous multi-AI workspace & memory synchronization...")
     bridge = WorkspaceBridge(config)
     summary = bridge.sync_all()
+
+    memory_sync = MemorySynchronizer(config)
+    memory_report = memory_sync.run_full_sync()
 
     print(f"\nScan Summary:")
     print(f"  • Total projects scanned: {summary.total_projects}")
@@ -110,14 +132,18 @@ def cmd_sync(config: BridgeConfig) -> int:
     print(f"  • New Cursor rule links configured: {summary.cursor_synced}")
     print(f"  • New Cline rule links configured: {summary.cline_synced}")
     print(f"  • Rule 4 Blueprint files verified/repaired: {summary.blueprints_repaired}")
+    print(f"  • Memory skills synchronized: {memory_report.skills_synced}")
+    print(f"  • Claude memory notes collected: {memory_report.claude_memories_synced}")
+    print(f"  • Deja-vu index warmed: {memory_report.deja_indexed}")
 
-    if summary.errors:
+    all_errors = list(summary.errors) + list(memory_report.errors)
+    if all_errors:
         print("\nErrors encountered:")
-        for err in summary.errors:
+        for err in all_errors:
             print(f"  ✗ {err}")
         return 1
 
-    print("\n✓ All AI workspaces are 100% reconciled and synchronized.")
+    print("\n✓ All AI workspaces and memory stores are 100% reconciled and synchronized.")
     return 0
 
 
@@ -182,15 +208,67 @@ def cmd_rename(config: BridgeConfig, apply: bool) -> int:
     return 0
 
 
+def cmd_validate(config: BridgeConfig, bundle_dir: str) -> int:
+    """Validate an OKF v0.2 knowledge bundle."""
+    target = Path(bundle_dir) if bundle_dir else config.okf_bundle
+    print(f"Validating OKF v0.2 bundle at: {target}")
+
+    res = validate_bundle(target)
+    print(f"Concepts: {res.concepts_count} | Index files: {res.index_count} | Log files: {res.log_count}")
+
+    for issue in res.issues:
+        prefix = "✗ ERROR" if issue.level == "ERROR" else "! WARN"
+        print(f"  {prefix} {issue.file_path}: {issue.message}")
+
+    if res.is_conformant:
+        print(f"\n✓ Bundle is fully conformant with OKF v0.2 ({res.warn_count} warning(s)).")
+        return 0
+    print(f"\n✗ Bundle is non-conformant ({res.error_count} error(s)).")
+    return 1
+
+
+def cmd_recall(config: BridgeConfig, query: str) -> int:
+    """Query cross-agent sessions and notes using deja recall."""
+    deja = DejaBridge(config.deja_binary)
+    res = deja.recall(query)
+    if res["success"]:
+        print(res["stdout"])
+        return 0
+    print(f"Recall failed: {res['stderr']}", file=sys.stderr)
+    return res["exit_code"]
+
+
+def cmd_fix(config: BridgeConfig, error_msg: str) -> int:
+    """Query past resolutions for a given error message."""
+    deja = DejaBridge(config.deja_binary)
+    res = deja.fix(error_msg)
+    if res["success"]:
+        print(res["stdout"])
+        return 0
+    print(f"Fix lookup failed: {res['stderr']}", file=sys.stderr)
+    return res["exit_code"]
+
+
+def cmd_stats(config: BridgeConfig) -> int:
+    """Display overall session and store statistics."""
+    deja = DejaBridge(config.deja_binary)
+    res = deja.stats()
+    if res["success"]:
+        print(res["stdout"])
+        return 0
+    print(f"Stats failed: {res['stderr']}", file=sys.stderr)
+    return res["exit_code"]
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="agent-workspace-bridge",
-        description="Autonomous Multi-AI Project & Workspace Synchronizer (11Hopem)",
+        description="Autonomous Multi-AI Project, Workspace & Memory Synchronizer (11Hopem)",
     )
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
-    subparsers.add_parser("doctor", help="Check workspace registration coverage across AI tools")
-    subparsers.add_parser("sync", help="Synchronize all projects across Antigravity, Claude, Cursor, and Cline")
+    subparsers.add_parser("doctor", help="Check workspace registration and memory health across AI tools")
+    subparsers.add_parser("sync", help="Synchronize all projects, skills, memory notes, and deja index")
 
     subparsers.add_parser("sidebar", help="Compare both sidebars with the project index notes")
 
@@ -202,6 +280,17 @@ def main(argv=None) -> int:
 
     watch_parser = subparsers.add_parser("watch", help="Watch workspace directory and sync new projects instantly")
     watch_parser.add_argument("--interval", type=float, default=2.0, help="Polling interval in seconds")
+
+    val_parser = subparsers.add_parser("validate", help="Validate an OKF v0.2 knowledge bundle")
+    val_parser.add_argument("path", nargs="?", default="", help="Path to the OKF bundle (default: ai-context/hafiza)")
+
+    recall_parser = subparsers.add_parser("recall", help="Recall past cross-agent sessions by query")
+    recall_parser.add_argument("query", help="Query string or identifier")
+
+    fix_parser = subparsers.add_parser("fix", help="Find past fixes for an error message")
+    fix_parser.add_argument("error", help="Error message string")
+
+    subparsers.add_parser("stats", help="Display indexed cross-agent session statistics")
 
     args = parser.parse_args(argv)
     config = BridgeConfig()
@@ -218,6 +307,14 @@ def main(argv=None) -> int:
         return cmd_rename(config, args.apply)
     elif args.command == "watch":
         return cmd_watch(config, args.interval)
+    elif args.command == "validate":
+        return cmd_validate(config, args.path)
+    elif args.command == "recall":
+        return cmd_recall(config, args.query)
+    elif args.command == "fix":
+        return cmd_fix(config, args.error)
+    elif args.command == "stats":
+        return cmd_stats(config)
     else:
         parser.print_help()
         return 0

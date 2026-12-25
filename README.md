@@ -1,17 +1,21 @@
 <!-- Created by 11Hopem -->
 # Agent Workspace Bridge
 
-When a project appears in `~/Job`, registers it in Antigravity, Claude Code, Cursor, Codex and Cline, and creates missing base files (`AGENTS.md`, `CLAUDE.md`).
+When a project appears in `~/Job`, registers it in Antigravity, Claude Code, Cursor, Codex and Cline, creates missing base files (`AGENTS.md`, `CLAUDE.md`), and synchronizes shared memory (OKF v0.2 notes, memory skills, and `deja` index) in the same pass.
 
 ## Use
 
 ```bash
-./bin/agent-workspace-bridge doctor          # which tool knows which project
-./bin/agent-workspace-bridge sync            # sync all now
+./bin/agent-workspace-bridge doctor          # workspace registration & memory hub health
+./bin/agent-workspace-bridge sync            # sync workspaces, skills, Claude notes, and deja index
 ./bin/agent-workspace-bridge bump <project>  # move to the top in Antigravity
 ./bin/agent-workspace-bridge sidebar         # compare both sidebars with the project index
 ./bin/agent-workspace-bridge rename --apply  # apply ai-context/project-names.json everywhere
-./bin/agent-workspace-bridge watch           # watch for new folders
+./bin/agent-workspace-bridge watch           # watch for new folders (syncs workspace + memory)
+./bin/agent-workspace-bridge validate [path] # check OKF v0.2 note format (default: ai-context/hafiza)
+./bin/agent-workspace-bridge recall "<query>"# search past cross-agent sessions via deja
+./bin/agent-workspace-bridge fix "<error>"   # find past fixes for an error via deja
+./bin/agent-workspace-bridge stats           # show indexed cross-agent session stats
 python3 -m unittest discover -s tests
 ```
 

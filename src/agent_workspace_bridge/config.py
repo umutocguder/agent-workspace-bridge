@@ -97,6 +97,64 @@ class BridgeConfig:
         return self.ai_context_dir / "hafiza" / "semantic" / "proje-haritasi.md"
 
     @property
+    def okf_bundle(self) -> Path:
+        """OKF v0.2 knowledge bundle root directory."""
+        return self.ai_context_dir / "hafiza"
+
+    @property
+    def deja_binary(self) -> Path:
+        """Path to the deja CLI binary."""
+        local_bin = self.home / ".local" / "bin" / "deja"
+        if local_bin.exists():
+            return local_bin
+        return Path("/usr/local/bin/deja")
+
+    @property
+    def deja_db(self) -> Path:
+        """Path to the deja SQLite cache database."""
+        return self.home / ".cache" / "deja" / "index.db"
+
+    @property
+    def claude_dir(self) -> Path:
+        """Claude Code config directory."""
+        return self.home / ".claude"
+
+    @property
+    def claude_skills_dir(self) -> Path:
+        """Claude Code skills directory."""
+        return self.claude_dir / "skills"
+
+    @property
+    def codex_dir(self) -> Path:
+        """Codex config directory."""
+        return self.home / ".codex"
+
+    @property
+    def codex_skills_dir(self) -> Path:
+        """Codex skills directory."""
+        return self.codex_dir / "skills"
+
+    @property
+    def shared_skills_dir(self) -> Path:
+        """Shared skills repository directory."""
+        return self.home / ".agents" / "skills"
+
+    @property
+    def gemini_config_dir(self) -> Path:
+        """Antigravity / Gemini config directory."""
+        return self.home / ".gemini" / "config"
+
+    @property
+    def cursor_config_dir(self) -> Path:
+        """Cursor config directory."""
+        return self.home / ".cursor"
+
+    @property
+    def cline_config_dir(self) -> Path:
+        """Cline config directory."""
+        return self.home / ".cline"
+
+    @property
     def cv_workspace(self) -> Path:
         """Personal CV & resume project repository in Google Drive."""
         return self.home / "Library" / "CloudStorage" / "GoogleDrive-umutocgdr@gmail.com" / "My Drive" / "Career" / "CV & Applications" / "MyResume Automation"

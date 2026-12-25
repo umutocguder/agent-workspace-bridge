@@ -13,6 +13,7 @@ from typing import Set, Optional, Callable
 
 from .config import BridgeConfig
 from .bridge import WorkspaceBridge
+from .memory import MemorySynchronizer
 
 
 class WorkspaceWatcher:
@@ -22,10 +23,12 @@ class WorkspaceWatcher:
         self,
         config: Optional[BridgeConfig] = None,
         bridge: Optional[WorkspaceBridge] = None,
+        memory_sync: Optional[MemorySynchronizer] = None,
         poll_interval: float = 2.0,
     ):
         self.config = config or BridgeConfig()
         self.bridge = bridge or WorkspaceBridge(self.config)
+        self.memory_sync = memory_sync or MemorySynchronizer(self.config)
         self.poll_interval = poll_interval
         self._known_projects: Set[str] = set()
 
@@ -57,6 +60,7 @@ class WorkspaceWatcher:
                 if callback:
                     callback(proj_name)
 
+            self.memory_sync.run_full_sync()
             self._known_projects = current
 
         return len(new_projects)

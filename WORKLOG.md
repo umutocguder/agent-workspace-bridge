@@ -5,6 +5,12 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-25] Merge cross-agent-memory into agent-workspace-bridge
+- Consolidated `cross-agent-memory` (`MemorySynchronizer`, `DejaBridge`, OKF v0.2 `validator`) directly into `agent_workspace_bridge` so workspace and memory synchronization run together under a single CLI and LaunchAgent daemon.
+- Added strict Rule 1 company isolation (`intetra` folder exclusion) to `sync_claude_memories()`.
+- Unified triggers: `sync`, `watch`, and `daemon/service.py` (`run_single_pass`) now execute both workspace reconciliation and memory/skill/deja synchronization in the same pass; `doctor` reports both; added `validate`, `recall`, `fix`, and `stats` CLI subcommands.
+- Verification: `python3 -m unittest discover -s tests` passed 53/53 tests; `./bin/agent-workspace-bridge doctor` and `validate` verified live.
+
 ### [2026-12-25] Compare the names Antigravity really draws
 - Antigravity draws names from its summary records (`raw_summary`, `agyhub_summaries_proto.pb`, fields 1 and 15.1), not from the annotation file. The check read the annotation, so it reported 0 differences while 22 names were wrong. It now reads and changes the summary.
 - Archiving had the same flaw: only field 15.4 of the summary counts. Chats archived in the note file alone are now reported and archived for real.
