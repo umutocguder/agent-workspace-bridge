@@ -237,6 +237,11 @@ class TestWorkspaceBridge(unittest.TestCase):
         self.assertIn("--project", invocations[0]["argv"])
         self.assertIn("-p", invocations[0]["argv"])
 
+        # A renamed folder is the same project
+        proj = proj.rename(proj.with_name("new-name-app"))
+        self.assertFalse(self.bridge.bootstrap_antigravity_project(proj))
+        self.assertEqual(list(self.bridge.load_bridge_state()["bootstrapped_projects"]), [str(proj.resolve())])
+
     def test_moved_project_does_not_open_a_second_chat(self):
         annotations = self.fake_home / ".gemini" / "antigravity" / "annotations"
         annotations.mkdir(parents=True)

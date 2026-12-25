@@ -28,6 +28,7 @@ PROJECT_FIELD = re.compile(rb"(\x92\x01\x24)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9
 OPENER = "Do not call any tools or read any files. Reply in Turkish"
 # Antigravity hides every chat whose file is in its command line folder, whatever its records say.
 CLI_SOURCE, IDE_SOURCE = 17, 1
+USER_STEP = 14  # the step type of a message the user, or the bridge, sent
 # In a chat's metadata, field 25 = 2 and field 12.11 = 1 leave it out of the sidebar as well.
 HIDDEN_MARKS = (b"\xc8\x01\x02", b"\x62\x02\x58\x01")
 ARCHIVED_MARKS = (b"\x20\x01",)  # field 4 = 1 in a chat's notes
@@ -157,10 +158,16 @@ def parse_index(text: str, sections: List[str]) -> Dict[str, str]:
     return wanted
 
 
-def compare(wanted: Dict[str, str], chats: List[Chat]) -> SidebarDiff:
-    """Match chats to index rows by name, ignoring case; the first real chat wins over an empty one."""
+def row_repos(text: str) -> Dict[str, str]:
+    """Return {chat name: repository cell}. The repository stays the same when a row gets a new name."""
+    rows = [line.split("|") for line in text.splitlines() if ROW_NAME.match(line)]
+    return {row[1].strip(" *"): row[3].strip(" `") for row in rows if len(row) > 4}
+
+
+def compare(wanted: Dict[str, str], chats: List[Chat], old_names: Optional[Dict[str, str]] = None) -> SidebarDiff:
+    """Match chats to index rows by name or earlier name, ignoring case; the first real chat wins over an empty one."""
     diff = SidebarDiff()
-    by_name = {name.lower(): name for name in wanted}
+    by_name = {**(old_names or {}), **{name.lower(): name for name in wanted}}
     seen = set()
     for chat in sorted(chats, key=lambda c: c.disposable):
         if chat.archived:
@@ -198,6 +205,35 @@ class Sidebar:
                 rows.update(parse_index(note.read_text(encoding="utf-8"), list(self.sections.values())))
         return rows
 
+    def old_names(self) -> Dict[str, str]:
+        """Return {earlier name: current name}, remembering every name a repository's row has had."""
+        memory = self.config.home / ".cache" / "agent_workspace_bridge_names.json"
+        known: Dict[str, List[str]] = json.loads(memory.read_text(encoding="utf-8")) if memory.exists() else {}
+        before, wanted = json.dumps(known), self.wanted()
+        for note in (self.config.master_projects_index, self.config.company_projects_index):
+            for name, repo in (row_repos(note.read_text(encoding="utf-8")) if note.exists() else {}).items():
+                if name in wanted and repo:
+                    known[repo] = [n for n in known.get(repo, []) if n != name] + [name]
+        if json.dumps(known) != before:
+            memory.parent.mkdir(parents=True, exist_ok=True)
+            memory.write_text(json.dumps(known, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {old.lower(): names[-1] for names in known.values() if names[-1] in wanted for old in names[:-1]}
+
+    def _untouched(self, cid: str, steps: int, preview: str) -> bool:
+        """True when the chat holds nothing but the bridge's own opening message."""
+        if steps == 0:
+            return True
+        if not preview.startswith(OPENER):
+            return False
+        for store in (self.ide, self.ide.parent / "antigravity-cli"):
+            path = store / "conversations" / f"{cid}.db"
+            if path.exists():
+                conn = sqlite3.connect(str(path))
+                asked = conn.execute("SELECT count(*) FROM steps WHERE step_type = ?", (USER_STEP,)).fetchone()[0]
+                conn.close()
+                return bool(asked == 1)
+        return steps <= 3
+
     def antigravity_chats(self) -> List[Chat]:
         db = self.ide / "conversation_summaries.db"
         if not db.exists():
@@ -218,7 +254,7 @@ class Sidebar:
                 continue
             named = re.search(r'title:\s*("(?:[^"\\]|\\.)*")', note)
             section = self.sections.get(project, OUTSIDE)
-            disposable = steps == 0 or (steps <= 3 and (preview or "").startswith(OPENER))
+            disposable = self._untouched(cid, steps, preview or "")
             shown = get_field(get_field(raw, 15), 1) or get_field(raw, 1)
             chats.append(Chat(cid, json.loads(named.group(1)) if named else title, section, disposable,
                               shown.decode(), hidden, archived))
@@ -341,14 +377,15 @@ class Sidebar:
         if not wanted:
             return {}
         if not self.antigravity_running():
-            self.apply_to_antigravity(self.safe_changes(compare(wanted, self.antigravity_chats())))
+            self.apply_to_antigravity(self.safe_changes(compare(wanted, self.antigravity_chats(), self.old_names())))
         return self.differences(wanted)
 
     def differences(self, wanted: Optional[Dict[str, str]] = None) -> Dict[str, List[str]]:
         rows = self.wanted() if wanted is None else wanted
+        old = self.old_names()
         return {
-            "Antigravity": compare(rows, self.antigravity_chats()).lines(),
-            "Claude": compare(rows, self.claude_chats()).lines(),
+            "Antigravity": compare(rows, self.antigravity_chats(), old).lines(),
+            "Claude": compare(rows, self.claude_chats(), old).lines(),
         }
 
     def _edit_conversation(self, cid: str, project: Optional[str], show: bool) -> Dict[str, str]:
