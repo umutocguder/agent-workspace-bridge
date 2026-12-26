@@ -5,6 +5,12 @@ This file tracks all development steps, architectural decisions, and verificatio
 
 ---
 
+### [2026-12-26] Several products in one folder
+- `11suite` holds 20 products in one folder, but a chat was always named after its folder. `bump <folder> --name <chat>` opens one under its own name.
+- In the index such rows need a different repository cell each, for example `11suite` (pings), because names are remembered per repository.
+- Run it one at a time: with three at once some opening replies passed the 45 second limit. The chats were created anyway, without the reply.
+- Verification: 55 tests, 21 chats in the right section; Antigravity was open, so names and visibility wait for its next close.
+
 ### [2026-12-25] Follow a project when its name changes
 - A new name in the index left the old chat behind: it was reported as "not in the index" and the new name as "missing". The bridge now remembers every name a repository's row has had (`~/.cache/agent_workspace_bridge_names.json`) and renames the old chat.
 - A renamed folder was taken for a new project and got a second, empty Antigravity chat. Folders are now recognised by inode.

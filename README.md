@@ -9,6 +9,7 @@ When a project appears in `~/Job`, registers it in Antigravity, Claude Code, Cur
 ./bin/agent-workspace-bridge doctor          # workspace registration & memory hub health
 ./bin/agent-workspace-bridge sync            # sync workspaces, skills, Claude notes, and deja index
 ./bin/agent-workspace-bridge bump <project>  # move to the top in Antigravity
+./bin/agent-workspace-bridge bump <folder> --name <chat> # a product that shares its folder with others
 ./bin/agent-workspace-bridge sidebar         # compare both sidebars with the project index
 ./bin/agent-workspace-bridge rename --apply  # apply ai-context/project-names.json everywhere
 ./bin/agent-workspace-bridge watch           # watch for new folders (syncs workspace + memory)

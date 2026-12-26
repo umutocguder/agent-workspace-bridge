@@ -9,6 +9,7 @@ Command-line interface for the Agent Workspace Bridge.
 import sys
 import argparse
 import logging
+from typing import Optional
 from pathlib import Path
 
 from .config import BridgeConfig
@@ -168,7 +169,7 @@ def cmd_watch(config: BridgeConfig, interval: float) -> int:
     return 0
 
 
-def cmd_bump(config: BridgeConfig, target: str) -> int:
+def cmd_bump(config: BridgeConfig, target: str, name: Optional[str] = None) -> int:
     """Register and send an initial prompt to promote a personal project to the top of Antigravity."""
     bridge = WorkspaceBridge(config)
     candidate = Path(target).expanduser()
@@ -190,9 +191,9 @@ def cmd_bump(config: BridgeConfig, target: str) -> int:
     bridge.sync_project_to_cline(candidate)
     bridge.ensure_blueprint_files(candidate)
 
-    ok = bridge.bootstrap_antigravity_project(candidate, registered_uris=registered_uris, force=True)
+    ok = bridge.bootstrap_antigravity_project(candidate, registered_uris=registered_uris, force=True, name=name)
     if ok:
-        print(f"✓ Project '{candidate.name}' promoted to the top of Antigravity via initial prompt.")
+        print(f"✓ Project '{name or candidate.name}' promoted to the top of Antigravity via initial prompt.")
         return 0
 
     print(f"✗ Could not send bootstrap prompt for '{candidate.name}' (verify agy CLI at {config.agy_binary}).")
@@ -274,6 +275,7 @@ def main(argv=None) -> int:
 
     bump_parser = subparsers.add_parser("bump", help="Promote a personal project to the top of Antigravity sidebar")
     bump_parser.add_argument("project", help="Project name under ~/Job or path")
+    bump_parser.add_argument("--name", help="Chat name, for a product that shares its folder with others")
 
     rename_parser = subparsers.add_parser("rename", help="Apply the project names in ai-context/project-names.json")
     rename_parser.add_argument("--apply", action="store_true", help="Write the changes instead of listing them")
@@ -302,7 +304,7 @@ def main(argv=None) -> int:
     elif args.command == "sidebar":
         return cmd_sidebar(config)
     elif args.command == "bump":
-        return cmd_bump(config, args.project)
+        return cmd_bump(config, args.project, args.name)
     elif args.command == "rename":
         return cmd_rename(config, args.apply)
     elif args.command == "watch":

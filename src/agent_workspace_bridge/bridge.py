@@ -398,8 +398,12 @@ class WorkspaceBridge:
         project_path: Path,
         registered_uris: Optional[Dict[str, Path]] = None,
         force: bool = False,
+        name: Optional[str] = None,
     ) -> bool:
-        """Send an initial headless prompt via official Antigravity CLI so the project rises to the top of the sidebar."""
+        """Send an initial headless prompt via official Antigravity CLI so the project rises to the top of the sidebar.
+
+        `name` is the chat's name when several products share the folder; by default the folder's own name.
+        """
         if not self.config.is_safe_project_path(project_path):
             return False
 
@@ -449,7 +453,7 @@ class WorkspaceBridge:
 
         prompt_text = (
             f"Do not call any tools or read any files. "
-            f"Reply in Turkish with a single concise line confirming that the '{project_path.name}' project workspace is ready."
+            f"Reply in Turkish with a single concise line confirming that the '{name or project_path.name}' project workspace is ready."
         )
 
         cmd = [

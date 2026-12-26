@@ -231,7 +231,11 @@ class TestWorkspaceBridge(unittest.TestCase):
         forced = self.bridge.bootstrap_antigravity_project(proj, force=True)
         self.assertTrue(forced)
 
+        # A product that shares the folder gets a chat under its own name
+        self.assertTrue(self.bridge.bootstrap_antigravity_project(proj, force=True, name="11Pings"))
+
         invocations = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+        self.assertIn("'11Pings' project workspace", invocations.pop()["argv"][-1])
         self.assertEqual(len(invocations), 2)
         self.assertEqual(invocations[0]["cwd"], str(proj.resolve()))
         self.assertIn("--project", invocations[0]["argv"])
