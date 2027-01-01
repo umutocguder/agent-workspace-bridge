@@ -199,12 +199,13 @@ class WorkspaceBridge:
         by_name = {c.get("name"): c.get("id") for c in cfg.get("categories", []) if isinstance(c, dict)}
         dir_to_cat = {
             "personal": "Personal",
-            "example-bots": "Example Bots",
             "11hopem-saas": "11Hopem SaaS",
             "11hopem-family": "11Hopem Family",
             "11hopem-customers": "11Hopem Customers",
         }
-        parent_cat = dir_to_cat.get(project_path.parent.name)
+        parent_cat = dir_to_cat.get(
+            project_path.parent.name, project_path.parent.name.replace("-", " ").title()
+        )
         if parent_cat and by_name.get(parent_cat):
             return by_name[parent_cat]
         if str(self.config.company_root.resolve()) in resolved:

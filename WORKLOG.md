@@ -66,7 +66,7 @@ This file tracks all development steps, architectural decisions, and verificatio
     - `aus-internal-ios` (renamed from generic `aus` in `b6ac32ab-50fc-4cbe-91d2-9f6c6989af1e`).
     - `hgs-android` (renamed from truncated `hgs and` in `8a4d91c2-5b1e-4f83-9c2a-7e31b60d4f92`).
     - `cross-agent-memory` (renamed from generic `AI repos` in `ef948245-fb52-4796-8755-b0a98b67b5f4`).
-    - `sample-project` (dead GoogleDrive resume config `a2ab08d2-6c62-476b-a399-18396b39c922` deleted and conversations migrated to `df2d885e-43a7-4cd5-8a4a-2d6f4b080213`).
+    - one project (dead GoogleDrive resume config `a2ab08d2-6c62-476b-a399-18396b39c922` deleted and conversations migrated to `df2d885e-43a7-4cd5-8a4a-2d6f4b080213`).
   - Reassigned all orphaned conversation summaries in `~/.gemini/antigravity/conversation_summaries.db` to their canonical project IDs.
   - Enhanced `discover_company_projects()` in `src/agent_workspace_bridge/bridge.py` with safe exclusion filtering for superseded/stale folders.
   - Executed `./bin/agent-workspace-bridge sync` and verified 100% clean reconciliation across all 64 personal projects and 12 company projects.
@@ -83,7 +83,7 @@ This file tracks all development steps, architectural decisions, and verificatio
   - Implemented `WorkspaceBridge.sync_cli_conversations_to_antigravity()` to automatically bridge SQLite conversation summaries, conversation databases (`conversations/<id>.db`), and transcripts (`brain/<id>`) into Antigravity IDE.
   - Implemented unified URI extraction supporting both v2 `projectResources.resources` and legacy v1 `sources`, cleaning up duplicate project JSONs and remapping SQLite conversations.
 - **Verification Results**:
-  - Ran `gemini-3.8-flash-low` prompts across all 23 newly opened projects (including `sample-project`, `dmi-dti-web`, `aus-*`, and all newly created personal projects).
+  - Ran `gemini-3.8-flash-low` prompts across all 23 newly opened projects (including `dmi-dti-web`, `aus-*`, and all newly created personal projects).
   - All 23 projects responded with 100% success (`[OK]`).
   - Synced 137 conversation records from CLI to IDE.
   - Verified `conversation_summaries.db`: all newly created/opened projects now occupy positions `#1` to `#24` at the very top of Antigravity IDE's project sidebar.
@@ -194,7 +194,7 @@ This file tracks all development steps, architectural decisions, and verificatio
   - Integrated automatic deduplication at the start of every reconciliation pass (`sync_all()`) and doctor audit (`cmd_doctor()`).
   - Added unit test `test_deduplicate_antigravity_projects` in `tests/test_bridge.py`.
 - **Verification Results**:
-  - Automatically cleaned 9 duplicate configurations across `sample-bot`, `wake-up-for-work`, `ai-todos`, `sample-bot`, `sample-bot`, `sample-bot`, `sample-project`, `git bot`, and `Ankara proje`.
+  - Automatically cleaned 9 duplicate configurations across `wake-up-for-work`, `ai-todos`, `git bot`, and `Ankara proje`.
   - Zero duplicate project registrations remaining across `~/.gemini/config/projects/`.
   - `python3 -m unittest discover -s tests -v`: 13/13 tests passed (100% success rate).
 

@@ -171,7 +171,7 @@ class BridgeConfig:
         workspace_resolved = self.workspace_root.resolve()
         if workspace_resolved in resolved.parents or resolved == workspace_resolved:
             return True
-        # Personal symlinks anchored in workspace_root or a category subdir (e.g. sample-project -> MyResume)
+        # Personal symlinks anchored in workspace_root or a category subdir
         if Path(path).parent.resolve() == workspace_resolved or Path(path).parent.parent.resolve() == workspace_resolved:
             return True
         # Personal CV workspace directly
